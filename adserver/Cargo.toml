@@ -16,7 +16,7 @@ serde_json = "1"
 sha2 = "0.11"
 tokio = { version = "1", features = ["full"] }
 tokio-postgres = { version = "0.7", features = ["with-uuid-1"] }
-tokio-postgres-rustls = "0.13"
+tokio-postgres-rustls = "0.14"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json"] }
 url = "2"

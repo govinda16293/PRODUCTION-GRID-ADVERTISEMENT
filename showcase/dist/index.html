@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hoarding ad demo</title>
+<meta name="claude:search" content="Interactive demo of an ad platform for payment success pages: regex blocking, ad review, second-price auction, ledger">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&family=Noto+Sans+Devanagari:wght@400;700&display=swap">
+<style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#fff, #04140d); --ink: light-dark(#000, #f2fff9); --soft: light-dark(#4a4f4c, #a9c4b8);
+  --green: light-dark(#00a86b, #00a86b); --greentext: light-dark(#007a4d, #3ddc9f); --pink: light-dark(#ffd6e0, #4a1c2b);
+  --rule: light-dark(#d5dad7, #1f3a2e); --field: light-dark(#fff, #0a2117); --bad: light-dark(#b3123d, #ff8fab); }
+:root[data-theme="light"] { color-scheme: light; } :root[data-theme="dark"] { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 17px/1.5 "Schibsted Grotesk", "Noto Sans Devanagari", sans-serif; overflow-wrap: anywhere; }
+main, footer { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+h1, h2, h3 { font-weight: 800; line-height: 1.08; letter-spacing: -.02em; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(2.1rem, 6vw, 3.7rem); max-width: 17ch; }
+h2 { font-size: clamp(1.6rem, 3.6vw, 2.3rem); }
+h3 { font-size: 1.12rem; letter-spacing: 0; line-height: 1.3; }
+p { margin: 0; max-width: 66ch; } .soft { color: var(--soft); }
+header { padding: 36px 0 28px; display: grid; gap: 16px; }
+.note { font-size: .94rem; color: var(--soft); }
+.demo { display: grid; gap: 28px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.stack { display: grid; gap: 22px; align-content: start; min-width: 0; }
+.group { display: grid; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
+legend, label { font-weight: 700; padding: 0; } legend { margin-bottom: 8px; }
+.picks { display: flex; flex-wrap: wrap; gap: 8px; }
+button { font: inherit; cursor: pointer; min-height: 44px; border-radius: 6px; border: 1.5px solid var(--ink); background: transparent; color: var(--ink); padding: 8px 14px; font-weight: 500; text-align: left; }
+button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+button.small { border-color: var(--rule); font-size: .94rem; }
+input, textarea { font: inherit; font-size: 16px; width: 100%; color: var(--ink); background: var(--field); border: 1.5px solid var(--ink); border-radius: 6px; padding: 10px 12px; min-height: 44px; }
+textarea { resize: vertical; } input[type="range"] { padding: 0; border: 0; accent-color: var(--green); }
+code, #block { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .9em; } #block { font-size: 16px; }
+:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+.error { color: var(--bad); font-weight: 500; }
+
+.screen { background: var(--green); color: #000; border-radius: 26px; padding: 26px 18px 18px; display: grid; gap: 18px; max-width: 400px; width: 100%; margin: 0 auto; }
+.paid { display: grid; gap: 4px; justify-items: start; } .paid svg { width: 52px; height: 52px; margin-bottom: 6px; }
+.paid strong { font-size: 2.5rem; line-height: 1; letter-spacing: -.03em; font-weight: 800; }
+.ad { display: grid; gap: 6px; width: 100%; background: #fff; color: #000; border: 0; border-radius: 14px; padding: 18px; min-height: 172px; align-content: start; }
+.ad small { font-size: .86rem; font-weight: 400; color: #4a4f4c; } .ad b { font-size: 1.42rem; line-height: 1.15; font-weight: 800; letter-spacing: -.01em; }
+.ad .gift { font-size: 1rem; background: #ffd6e0; border-radius: 6px; padding: 6px 10px; justify-self: start; letter-spacing: 0; } .ad span { font-weight: 400; } .ad i { font-style: normal; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.ad.none { cursor: default; } .ad:focus-visible { outline-color: #000; }
+
+.lanes { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.lane { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
+.lane .bar { grid-column: 1 / -1; height: 14px; background: var(--rule); border-radius: 3px; } .lane .bar span { display: block; height: 100%; background: var(--ink); border-radius: 3px; transition: width .25s; }
+.lane.win .bar span { background: var(--green); } .lane .num, td.num, th.num { font-variant-numeric: tabular-nums; text-align: right; }
+.lane .num { display: flex; gap: 10px; align-items: center; } button.tiny { padding: 4px 10px; font-size: .88rem; border-color: var(--rule); }
+.lane small { grid-column: 1 / -1; color: var(--soft); font-size: .92rem; }
+.outs { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; } .outs li { background: var(--pink); border-radius: 6px; padding: 10px 12px; }
+.money { border-top: 3px solid var(--ink); padding-top: 14px; display: grid; gap: 10px; }
+.money dl { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; } .money dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+
+section { padding: 64px 0 0; display: grid; gap: 22px; }
+.two { display: grid; gap: 28px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.verdict { border-radius: 14px; padding: 20px; display: grid; gap: 12px; align-content: start; min-height: 190px; border: 1.5px solid var(--ink); }
+.verdict.approved { background: var(--green); color: #000; border-color: var(--green); } .verdict.rejected { background: var(--pink); border-color: var(--pink); }
+.verdict ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; } .verdict code { display: block; opacity: .85; }
+table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 9px 10px 9px 0; border-bottom: 1px solid var(--rule); } td.num, th.num { padding: 9px 0 9px 10px; } td.num, th.num { white-space: nowrap; } tfoot td { font-weight: 700; border: 0; }
+.people { display: grid; gap: 18px; } .people .bar { height: 26px; background: var(--rule); border-radius: 3px; } .people .bar span { display: block; height: 100%; border-radius: 3px; background: var(--green); } .people .held .bar span { background: var(--ink); }
+.people .top { display: flex; justify-content: space-between; gap: 12px; } .big { font-size: 1.35rem; line-height: 1.35; font-weight: 700; }
+.compare td, .compare th { vertical-align: top; } .compare th { min-width: 0; } .compare tbody th { font-weight: 700; width: 24%; } .compare td { width: 38%; }
+@media (max-width: 640px) { .compare thead { display: none; } .compare tr { display: block; padding: 14px 0; border-bottom: 1px solid var(--rule); } .compare tbody th, .compare td { display: block; width: auto; border: 0; padding: 3px 0; } .compare td::before { content: attr(data-who); display: block; color: var(--soft); font-size: .9rem; } }
+a { color: inherit; text-underline-offset: 3px; }
+.days { display: flex; align-items: flex-end; gap: 4px; height: 150px; } .days span { flex: 1; background: var(--green); border-radius: 3px 3px 0 0; }
+.axis { display: flex; justify-content: space-between; font-size: .92rem; color: var(--soft); border-top: 1.5px solid var(--ink); padding-top: 6px; }
+.parts { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr); } .parts div { display: grid; gap: 6px; align-content: start; }
+footer { padding-top: 56px; padding-bottom: 48px; }
+@media (max-width: 480px) { table { font-size: .9rem; } }
+@media (max-width: 859px) { .first { order: -1; } }
+@media (min-width: 640px) { .parts { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 860px) { .two { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; }
+  .demo { grid-template-columns: minmax(0, 1fr) 340px minmax(0, 1fr); gap: 36px; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Ads on the payment success page that prove they bring sales</h1>
+  <p>Shops show one ad after checkout and earn from each click. Change the order or the shop's rules, and watch which ad wins, what it pays and who gets the money. Below that, see whether the ads sold anything extra.</p>
+  <p class="note">Hoarding is an independent project made to show Razorpay. It is not made by or linked to Razorpay. Every shop, ad and rupee here is made up.</p>
+</header>
+
+<div class="demo">
+  <div class="stack">
+    <fieldset class="group"><legend>Shop where the order was paid</legend><div class="picks" id="shops"></div></fieldset>
+    <div class="group"><label for="amount">Order value: <output id="amountOut"></output></label><input type="range" id="amount" min="199" max="4999" step="50"></div>
+    <fieldset class="group"><legend>Shopper is on</legend><div class="picks" id="devices"></div></fieldset>
+    <div class="group">
+      <label for="block">Ads this shop blocks</label>
+      <textarea id="block" rows="2" maxlength="200" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <p class="note">One regex pattern a line, checked against the ad's text. Try one:</p>
+      <div class="picks" id="tries"></div>
+      <p class="error" id="blockError" role="status"></p>
+    </div>
+  </div>
+
+  <div class="stack first">
+    <div class="screen">
+      <div class="paid"><svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="26" fill="#000"/><path d="M15 27l8 8 15-17" fill="none" stroke="#fff" stroke-width="5"/></svg>
+        <strong id="paidAmount"></strong><span id="paidFor"></span></div>
+      <button class="ad" id="ad" type="button"></button>
+    </div>
+    <div class="money" aria-live="polite" id="money"></div>
+  </div>
+
+  <div class="stack">
+    <h3 id="bidTitle"></h3>
+    <ol class="lanes" id="lanes"></ol>
+    <p class="note" id="priceNote"></p>
+    <div class="group" id="outBox"><h3>Left out</h3><ul class="outs" id="outs"></ul></div>
+  </div>
+</div>
+
+<section>
+  <h2>Did the ad sell anything extra?</h2>
+  <p>Some people who click would have bought anyway. So the platform holds each ad back from one shopper in five and counts who buys within a week. The gap between the two groups is what the ad really did.</p>
+  <div class="picks" id="liftShops"></div>
+  <div class="two">
+    <div class="people" id="people"></div>
+    <div class="stack"><p class="big" id="liftAnswer"></p><p class="soft" id="liftMore"></p></div>
+  </div>
+</section>
+
+<section>
+  <h2>Bad ads stop before anyone sees them</h2>
+  <p>Every ad is checked against regex rules in English and Hindi. The check also sees through swapped letters, fancy fonts and hidden characters. Write your own ad, or start with one of these.</p>
+  <div class="picks" id="samples"></div>
+  <div class="two">
+    <div class="stack">
+      <div class="group"><label for="title">Headline</label><input id="title" maxlength="60" autocomplete="off"></div>
+      <div class="group"><label for="body">Text</label><textarea id="body" rows="2" maxlength="140"></textarea></div>
+      <div class="group"><label for="landing">Landing page</label><input id="landing" type="url" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    </div>
+    <div class="verdict" id="verdict" aria-live="polite"></div>
+  </div>
+</section>
+
+<section>
+  <h2>Two weeks of made-up traffic</h2>
+  <p id="weekText"></p>
+  <div class="two">
+    <div class="group"><h3>Ad spend a day</h3><div class="days" id="days" role="img"></div><div class="axis"><span>Day 1</span><span id="dayMax"></span><span>Day 14</span></div></div>
+    <table><thead><tr><th>Advertiser</th><th class="num">Views</th><th class="num">Clicks</th><th class="num">Spent</th></tr></thead><tbody id="ads"></tbody><tfoot id="total"></tfoot></table>
+  </div>
+</section>
+
+<section>
+  <h2>Next to the ad network Razorpay described</h2>
+  <p>Razorpay's engineers wrote about <a href="https://engineering.razorpay.com/inside-razorpays-ad-network-from-offline-campaigns-to-real-time-ad-serving-ad64dcb8599c">how their ad network works</a> in November 2026. This compares that article with what runs here. The real network may do more than the article says.</p>
+  <table class="compare">
+    <thead><tr><th></th><th>Razorpay's article</th><th>Hoarding</th></tr></thead>
+    <tbody>
+      <tr><th>Choosing the ad</th><td data-who="Razorpay's article">Priority and randomisation. Click performance is on the roadmap.</td><td data-who="Hoarding">Bid × predicted click rate. New ads get 5% of requests, so none is starved.</td></tr>
+      <tr><th>Price</th><td data-who="Razorpay's article">No bidding, by choice. The article does not say how prices are set.</td><td data-who="Hoarding">Second-price auction. The winner pays just enough to beat the next brand.</td></tr>
+      <tr><th>Extra sales</th><td data-who="Razorpay's article">Attribution of views and clicks. Holding ads back is not mentioned.</td><td data-who="Hoarding">Holds ads back from some shoppers and reports extra buyers with a likely range.</td></tr>
+      <tr><th>Joining</th><td data-who="Razorpay's article">Set up by Razorpay's team. Self-serve is on the roadmap.</td><td data-who="Hoarding">Brands and shops both join by themselves. Shops prove their domain through DNS.</td></tr>
+      <tr><th>Ad review</th><td data-who="Razorpay's article">Every campaign is reviewed. The article does not say how.</td><td data-who="Hoarding">Regex rules in English and Hindi decide at once and send doubtful ads to a person.</td></tr>
+      <tr><th>Rewards, daily limits, pacing, brand blocking</th><td data-who="Razorpay's article">Yes</td><td data-who="Hoarding">Yes</td></tr>
+      <tr><th>Speed</th><td data-who="Razorpay's article">Over 4,000 requests a second in production, tested to 12,000.</td><td data-who="Hoarding">9,131 a second in a test on one 4-core machine, with 1,000 regex campaigns.</td></tr>
+      <tr><th>Real traffic</th><td data-who="Razorpay's article">Live with several publishers, with targeting from payment data.</td><td data-who="Hoarding">None yet, and no targeting from payment data. Razorpay is well ahead here.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>What runs behind it</h2>
+  <p>This page is a copy of the rules that runs in your browser. The full platform is a separate working system, tested end to end with a stand-in for Razorpay's payment API.</p>
+  <div class="parts">
+    <div><h3>Ad server in Rust</h3><p>Checks every campaign's patterns in one pass, runs the auction and records clicks. In the load test, 99% of ad requests were answered within 9 ms.</p></div>
+    <div><h3>Accounts and money in Go</h3><p>Top-ups through Razorpay Checkout, refunds, GST receipts, ad review and the pages where brands and shops run things themselves. Every paisa goes through a ledger.</p></div>
+    <div><h3>Click prediction in Python</h3><p>Learns from past views how likely each ad is to be clicked. The rates on this page come from a model trained on the made-up traffic above.</p></div>
+  </div>
+  <p class="note">Not done yet: a run with real Razorpay test keys, automatic payouts to shops, and real traffic. The load test shared its machine with the program that sent the requests.</p>
+</section>
+</main>
+<footer><p class="note">The auction ranks ads by bid × predicted click rate. The winner pays just enough to beat the next advertiser, never more than its bid, and at least ₹1.</p></footer>
+<script>
+{
+// Made-up data from api/cmd/demoseed, and the click model that ml/train.py learned from it.
+const DATA = {
+ "views": 23130,
+ "clicks": 1161,
+ "free": 102,
+ "spent": 966900,
+ "owners": 676316,
+ "days": [
+  [
+   1,
+   55620
+  ],
+  [
+   2,
+   54592
+  ],
+  [
+   3,
+   59453
+  ],
+  [
+   4,
+   53999
+  ],
+  [
+   5,
+   72499
+  ],
+  [
+   6,
+   74457
+  ],
+  [
+   7,
+   65810
+  ],
+  [
+   8,
+   66730
+  ],
+  [
+   9,
+   81260
+  ],
+  [
+   10,
+   65167
+  ],
+  [
+   11,
+   81714
+  ],
+  [
+   12,
+   73243
+  ],
+  [
+   13,
+   77703
+  ],
+  [
+   14,
+   84653
+  ]
+ ],
+ "ads": [
+  [
+   "Chai Baksa",
+   11906,
+   768,
+   501869
+  ],
+  [
+   "Gully Kicks",
+   654,
+   20,
+   28795
+  ],
+  [
+   "Khel Ghar",
+   3860,
+   182,
+   206795
+  ],
+  [
+   "Mitti Diya",
+   2227,
+   88,
+   71051
+  ],
+  [
+   "Pustak Adda",
+   894,
+   50,
+   29821
+  ],
+  [
+   "Safar Bags",
+   3589,
+   53,
+   128569
+  ]
+ ],
+ "lift": [
+  {
+   "shop": "Chai Baksa",
+   "shown": 11383,
+   "shownBought": 645,
+   "held": 2938,
+   "heldBought": 79,
+   "spent": 479536
+  },
+  {
+   "shop": "Safar Bags",
+   "shown": 2941,
+   "shownBought": 69,
+   "held": 705,
+   "heldBought": 16,
+   "spent": 105685
+  }
+ ],
+ "adverts": [
+  {
+   "id": "bdb9aede-0521-52b3-be3d-e72a4b56372c",
+   "shop": "Chai Baksa",
+   "title": "Assam chai, first box ₹99",
+   "body": "Fresh from the garden. Free delivery on your first order.",
+   "bid": 900,
+   "include": [],
+   "exclude": [],
+   "reward": "Free masala tin with your first box",
+   "code": "",
+   "cap": 3
+  },
+  {
+   "id": "1d0f9ac9-2063-5548-8a30-5247c61916ec",
+   "shop": "Gully Kicks",
+   "title": "Sneakers under ₹1,999",
+   "body": "New drops every Friday. Easy size exchange.",
+   "bid": 1600,
+   "include": [],
+   "exclude": [
+    "[?&]cat=(kitchen|garden)(&|$)"
+   ],
+   "reward": "",
+   "code": "",
+   "cap": 3
+  },
+  {
+   "id": "64d8ab52-0dab-5fc2-8ba8-bdfba36b936e",
+   "shop": "Khel Ghar",
+   "title": "Cricket bats from ₹1,499",
+   "body": "English and Kashmir willow, knocked in and ready to play.",
+   "bid": 1400,
+   "include": [
+    "[?&]cat=(sports|books|mobile)(&|$)"
+   ],
+   "exclude": [],
+   "reward": "₹150 off any bat",
+   "code": "BALLA150",
+   "cap": 3
+  },
+  {
+   "id": "9afa4770-34d8-53ab-8ef8-f6e3dde965f7",
+   "shop": "Mitti Diya",
+   "title": "Hand-poured candles, ₹249",
+   "body": "Made by a women's collective in Jaipur.",
+   "bid": 1000,
+   "include": [
+    "[?&]cat=(garden|kitchen|fashion)(&|$)"
+   ],
+   "exclude": [],
+   "reward": "",
+   "code": "",
+   "cap": 3
+  },
+  {
+   "id": "60f39dc2-bdea-58e0-be1f-5223978b94b2",
+   "shop": "Pustak Adda",
+   "title": "Buy 2 books, get 1 free",
+   "body": "Hindi, English and Punjabi titles, sent the same day.",
+   "bid": 700,
+   "include": [],
+   "exclude": [],
+   "reward": "",
+   "code": "",
+   "cap": 3
+  },
+  {
+   "id": "c9b715d9-fb09-5017-be3d-8a66c65712bb",
+   "shop": "Safar Bags",
+   "title": "Cabin bags with a 5 year warranty",
+   "body": "Light, tough and made to fit the overhead bin.",
+   "bid": 3000,
+   "include": [
+    "[?&]amount=\\d{4,}"
+   ],
+   "exclude": [],
+   "reward": "",
+   "code": "",
+   "cap": 3
+  }
+ ],
+ "websites": [
+  {
+   "slot": "15a1de3e-2087-589a-a615-ca262a4b2c5e",
+   "name": "Harit Plants",
+   "domain": "harit-plants.example",
+   "block": [
+    "chai"
+   ],
+   "cat": "garden",
+   "item": "Areca palm, 2 feet",
+   "amount": 549
+  },
+  {
+   "slot": "126daeb0-7ce7-58e0-8e82-803cefb57b95",
+   "name": "Phone Wala",
+   "domain": "phone-wala.example",
+   "block": [
+    "phones?|mobiles?"
+   ],
+   "cat": "mobile",
+   "item": "Tempered glass and case",
+   "amount": 649
+  },
+  {
+   "slot": "e8ca7a1e-2017-5e63-987e-8dba23f86688",
+   "name": "Rasoi Steel",
+   "domain": "rasoi-steel.example",
+   "block": [
+    "warranty"
+   ],
+   "cat": "kitchen",
+   "item": "Pressure cooker, 5 litre",
+   "amount": 2150
+  },
+  {
+   "slot": "1f22723c-e0d6-562d-904c-5e2b48960f2e",
+   "name": "Suti Kurta",
+   "domain": "suti-kurta.example",
+   "block": [
+    "sneakers?|kurtas?"
+   ],
+   "cat": "fashion",
+   "item": "Indigo cotton kurta",
+   "amount": 1299
+  }
+ ]
+};
+const MODEL = {"version":1,"intercept":-2.01803,"weights":{"campaign=1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.55544,"campaign=60f39dc2-bdea-58e0-be1f-5223978b94b2":0.11879,"campaign=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.1154,"campaign=9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.25962,"campaign=bdb9aede-0521-52b3-be3d-e72a4b56372c":0.27679,"campaign=c9b715d9-fb09-5017-be3d-8a66c65712bb":-1.21044,"device=desktop":-1.51081,"device=mobile":-0.23451,"hour=0":0.16424,"hour=1":-0.19133,"hour=10":-0.23031,"hour=11":0.01815,"hour=12":0.10092,"hour=13":-0.3002,"hour=14":-0.15615,"hour=15":-0.24284,"hour=16":-0.10366,"hour=17":-0.16151,"hour=18":-0.26473,"hour=19":0.00116,"hour=2":0.08601,"hour=20":0.09715,"hour=21":-0.09157,"hour=22":0.11248,"hour=23":-0.09907,"hour=3":-0.15569,"hour=4":-0.42629,"hour=5":-0.10421,"hour=6":0.03954,"hour=7":0.3388,"hour=8":0.08813,"hour=9":-0.26436,"slot=126daeb0-7ce7-58e0-8e82-803cefb57b95":-0.40004,"slot=15a1de3e-2087-589a-a615-ca262a4b2c5e":-0.36611,"slot=1f22723c-e0d6-562d-904c-5e2b48960f2e":-0.58651,"slot=e8ca7a1e-2017-5e63-987e-8dba23f86688":-0.39267}};
+
+
+// Browser copies of the platform's rules, so the demo needs no server. The real
+// ones are api/internal/policy (Go), adserver/src/auction.rs and ctr.rs (Rust).
+// check.js compares this file with them.
+
+const COPY_RULES = [
+  [/\b(?:guaranteed|assured|risk[\s-]*free)\s+(?:\w+\s+)?(?:returns?|profits?|income)\b/i, "rejected", "Promises guaranteed returns"],
+  [/\b(?:double\s+your\s+money|pais[ae]\s+double)\b/i, "rejected", "Promises to double money"],
+  [/\b(?:satta|matka|casino|betting)\b/i, "rejected", "Advertises gambling"],
+  [/\b(?:miracle|100\s*%)\s+cure\b/i, "rejected", "Makes a medical cure claim"],
+  [/पैस[ाे]\s*(?:डबल|दोगुन[ाे])/, "rejected", "Promises to double money"],
+  [/(?:गारंटीड|गारंटी|पक्का)\s*(?:रिटर्न|मुनाफ़?ा|कमाई)/, "rejected", "Promises guaranteed returns"],
+  [/सट्टा|मटका|जुआ/, "rejected", "Advertises gambling"],
+  [/(?:^|\D)(?:\+?91[\s-]?|0)?[6-9]\d{4}[\s-]?\d{5}(?:\D|$)/, "pending", "Contains a phone number"],
+  [/[!?]{2,}/, "pending", "Repeats punctuation"],
+  [/\b[A-Z]{4,}(?:\s+[A-Z]{3,}){2,}\b/, "pending", "Mostly written in capitals"],
+];
+const LANDING_RULES = [
+  [/^https:\/\/(?:www\.)?(?:bit\.ly|tinyurl\.com|t\.co|goo\.gl|cutt\.ly|is\.gd)(?:\/|$)/i, "pending", "Landing page is a shortened link"],
+  [/^https:\/\/(?:\d{1,3}\.){3}\d{1,3}(?:[:/]|$)/, "pending", "Landing page is a bare IP address"],
+];
+
+const plain = (s) => s.normalize("NFKC").replace(/\p{Cf}/gu, "").normalize("NFC");
+const LETTERS = { "@": "a", $: "s", 0: "o", 1: "i", 3: "e", 4: "a" };
+const unmask = (s) => s.replace(/[A-Za-z@$][A-Za-z0-9@$]*[@$0134][A-Za-z0-9@$]*[A-Za-z]/g, (w) => w.replace(/[@$0134]/g, (c) => LETTERS[c]));
+
+function review(title, body, landing) {
+  const text = plain(`${title}\n${body}`);
+  const copies = [text, unmask(text)];
+  const hits = [];
+  let status = "approved";
+  const apply = ([re, result, note], texts) => {
+    if (!texts.some((t) => re.test(t))) return;
+    hits.push({ note, result, pattern: re.source });
+    if (result === "rejected" || status === "approved") status = result;
+  };
+  COPY_RULES.forEach((r) => apply(r, copies));
+  LANDING_RULES.forEach((r) => apply(r, [landing]));
+  return { status, hits };
+}
+
+function predict(model, campaign, slot, device, hour) {
+  const w = (k) => model.weights[k] ?? 0;
+  const z = model.intercept + w(`campaign=${campaign}`) + w(`slot=${slot}`) + w(`device=${device}`) + w(`hour=${hour}`);
+  return Math.min(0.5, Math.max(0.0005, 1 / (1 + Math.exp(-z))));
+}
+
+// The winner pays the least that still beats the best ad of another shop.
+function auction(bids, floor) {
+  const able = bids.filter((b) => b.bid >= floor);
+  if (!able.length) return null;
+  const score = (b) => b.bid * b.ctr;
+  const winner = able.reduce((a, b) => (score(b) >= score(a) ? b : a));
+  const second = Math.max(0, ...able.filter((b) => b.shop !== winner.shop).map(score));
+  return { winner, price: Math.min(winner.bid, Math.max(floor, Math.ceil(second / winner.ctr))) };
+}
+
+const find = (patterns, text) => patterns.find((p) => new RegExp(p, "i").test(text));
+
+// Sorts every ad into bidders and those left out, with the reason.
+// `site.refused` holds shops that the owner blocked, `seen` the views today by shop.
+function choose(adverts, site, page, device, hour, model, { seen = {}, floor = 100 } = {}) {
+  const bids = [], out = [];
+  for (const ad of adverts) {
+    const excluded = find(ad.exclude, page);
+    const blocked = find(site.block, `${ad.title}\n${ad.body}\n${ad.reward}`);
+    if (site.refused?.includes(ad.shop)) out.push({ ...ad, why: `${site.name} blocks this brand`, refused: true });
+    else if (ad.cap && (seen[ad.shop] ?? 0) >= ad.cap) out.push({ ...ad, why: `this shopper has seen it ${ad.cap} times today` });
+    else if (blocked) out.push({ ...ad, why: `${site.name} blocks ads with`, pattern: blocked });
+    else if (excluded) out.push({ ...ad, why: "this advertiser avoids pages with", pattern: excluded });
+    else if (ad.include.length && !find(ad.include, page)) out.push({ ...ad, why: "this advertiser wants only pages with", pattern: ad.include.join("  or  ") });
+    else bids.push({ ...ad, ctr: predict(model, ad.id, site.slot, device, hour) });
+  }
+  bids.sort((a, b) => b.bid * b.ctr - a.bid * a.ctr);
+  return { bids, out, result: auction(bids, floor) };
+}
+
+// Extra buyers for every 100 shoppers, and the range that likely holds the true
+// value. The same sum as lift.work in api/internal/web/lift.go.
+function lift({ shown, shownBought, held, heldBought, spent }) {
+  const p = shownBought / shown, q = heldBought / held;
+  const se = Math.sqrt((p * (1 - p)) / shown + (q * (1 - q)) / held);
+  const [extra, low, high] = [p - q, p - q - 1.96 * se, p - q + 1.96 * se].map((x) => 100 * x);
+  const early = Math.min(shownBought, heldBought, shown - shownBought, held - heldBought) < 10;
+  const verdict = early ? "too_early" : low > 0 ? "more" : high < 0 ? "fewer" : "no_difference_seen";
+  return { p, q, extra, low, high, verdict, cost: spent / ((p - q) * shown) };
+}
+
+
+
+const $ = (id) => document.getElementById(id);
+const rs = (paise) => "₹" + (paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const whole = (n) => "₹" + n.toLocaleString("en-IN");
+function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
+
+const KEY = "hoarding-demo";
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+const site0 = DATA.websites.find((w) => w.name === "Phone Wala");
+const state = { shop: site0.name, amount: site0.amount, device: "mobile", block: site0.block.join("\n"), title: "", body: "", landing: "", ...saved };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} };
+
+const refused = {}; // brands blocked by hand, by shop
+let seen = {}; // what this shopper saw today, by brand
+const ledger = { views: 0, clicks: 0, paid: 0, shop: 0 };
+let current = null, clicked = 0;
+
+function patterns() {
+  const lines = state.block.split("\n").map((s) => s.trim()).filter(Boolean);
+  for (const p of lines) {
+    if (/\(\?<?[=!]|\\[1-9]/.test(p)) return { lines: [], error: "Look-around and back-references are not allowed, so that every pattern stays fast." };
+    try { new RegExp(p, "i"); } catch { return { lines: [], error: `“${p}” is not a complete pattern yet, so nothing is blocked.` }; }
+  }
+  return { lines, error: "" };
+}
+
+function choices(box, options, picked, pick) {
+  box.replaceChildren(...options.map(([value, text]) => {
+    const b = el("button", { type: "button", textContent: text });
+    b.setAttribute("aria-pressed", String(value === picked()));
+    b.onclick = () => { pick(value); for (const o of box.children) o.setAttribute("aria-pressed", String(o === b)); };
+    return b;
+  }));
+}
+
+function show() {
+  const site = DATA.websites.find((w) => w.name === state.shop);
+  const { lines, error } = patterns();
+  $("blockError").textContent = error;
+  $("amountOut").textContent = whole(state.amount);
+  $("paidAmount").textContent = whole(state.amount);
+  $("paidFor").textContent = `Paid to ${site.name} for: ${site.item}`;
+  const page = `https://${site.domain}/order/success?cat=${site.cat}&amount=${state.amount}`;
+  const r = choose(DATA.adverts, { ...site, block: lines, refused: refused[site.name] }, page, state.device, 20, MODEL, { seen });
+  current = r.result && { ad: r.result.winner, price: r.result.price, site };
+  clicked = 0;
+  ledger.views += current ? 1 : 0;
+
+  const worth = (b) => b.bid * b.ctr * 10; // rupees from 1,000 views
+  const top = r.bids.length ? worth(r.bids[0]) : 1;
+  $("bidTitle").textContent = r.bids.length ? `${r.bids.length} ${r.bids.length === 1 ? "ad" : "ads"} in the auction` : "No ad fits this page";
+  $("lanes").replaceChildren(...r.bids.map((b, i) => {
+    const fill = el("span"); fill.style.width = `${(worth(b) / top) * 100}%`;
+    return el("li", { className: i ? "lane" : "lane win" }, el("b", { textContent: b.shop }), el("span", { className: "num" }, rs(worth(b) * 100),
+        el("button", { type: "button", className: "tiny", textContent: "Block", ariaLabel: `Block ${b.shop}`, onclick: () => { (refused[site.name] ??= []).push(b.shop); show(); } })),
+      el("div", { className: "bar" }, fill), el("small", { textContent: `Bids ${rs(b.bid)} a click, ${(b.ctr * 100).toFixed(1)}% likely to be clicked` }));
+  }));
+  $("priceNote").textContent = !current ? "" : r.bids.length > 1
+    ? `Bars show the worth of 1,000 views. ${current.ad.shop} bid ${rs(current.ad.bid)} but pays ${rs(current.price)} a click, just enough to beat ${r.bids[1].shop}.`
+    : `With nobody to beat, ${current.ad.shop} pays only the ₹1 minimum.`;
+  $("outBox").hidden = !r.out.length;
+  $("outs").replaceChildren(...r.out.map((o) => el("li", {}, el("b", { textContent: o.shop }), `: ${o.why} `, ...(o.pattern ? [el("code", { textContent: o.pattern })] : []),
+    ...(o.refused ? [el("button", { type: "button", className: "tiny", textContent: "Allow again", onclick: () => { refused[site.name] = refused[site.name].filter((s) => s !== o.shop); show(); } })] : []))));
+
+  const ad = $("ad");
+  ad.className = current ? "ad" : "ad none"; ad.disabled = !current;
+  ad.replaceChildren(...(current ? [el("small", { textContent: `Ad by ${current.ad.shop}` }), el("b", { textContent: current.ad.title }), el("span", { textContent: current.ad.body }), ...(current.ad.reward ? [el("b", { className: "gift", textContent: current.ad.reward })] : []), el("i", { textContent: "Visit shop" })]
+    : [el("b", { textContent: "No ad" }), el("span", { textContent: "Every ad was left out, so the space stays empty." })]));
+  money(); save();
+}
+
+const code = (ad) => ad.code || `CHAI-${(0xa31f07 + ledger.clicks * 0x1f35b).toString(16).toUpperCase().slice(0, 6)}`;
+function money() {
+  const next = () => el("div", { className: "picks" },
+    el("button", { type: "button", textContent: "Same shopper orders again", onclick: () => { seen[current.ad.shop] = (seen[current.ad.shop] ?? 0) + 1; show(); } }),
+    el("button", { type: "button", textContent: "Next shopper", onclick: () => { seen = {}; show(); } }));
+  const rows = (...r) => el("dl", {}, ...r.flatMap(([a, b]) => [el("dt", { textContent: a }), el("dd", { textContent: b })]));
+  if (!current) return $("money").replaceChildren(el("h3", { textContent: "Nothing to pay" }), el("button", { type: "button", textContent: "Next shopper", onclick: () => { seen = {}; show(); } }));
+  if (!clicked) return $("money").replaceChildren(el("h3", { textContent: "Tap the ad to click it" }), el("p", { className: "note", textContent: `Showing the ad is free. Only a click costs money. One shopper sees a brand at most ${current.ad.cap} times a day.` }), next());
+  const share = Math.floor((current.price * 7000) / 10000);
+  $("money").replaceChildren(el("h3", { textContent: clicked === 1 ? "One click, charged" : `${clicked} taps on the same view, charged once` }),
+    rows([`${current.ad.shop} pays`, rs(current.price)], [`${current.site.name} earns 70%`, rs(share)], ["Platform keeps 30%", rs(current.price - share)]),
+    ...(current.ad.reward ? [el("p", {}, "Reward code: ", el("b", { textContent: code(current.ad) }), el("span", { className: "soft", textContent: current.ad.code ? ", the same for everyone" : ", given to this shopper only" }))] : []),
+    el("p", { className: "note", textContent: `Your clicks so far: ${ledger.clicks}. Advertisers paid ${rs(ledger.paid)}, shops earned ${rs(ledger.shop)}.` }),
+    next());
+}
+
+$("ad").onclick = () => {
+  if (!current) return;
+  if (++clicked === 1) { ledger.clicks++; ledger.paid += current.price; ledger.shop += Math.floor((current.price * 7000) / 10000); }
+  money();
+};
+choices($("shops"), DATA.websites.map((w) => [w.name, w.name]), () => state.shop, (name) => {
+  const w = DATA.websites.find((x) => x.name === name);
+  Object.assign(state, { shop: name, amount: w.amount, block: w.block.join("\n") });
+  $("amount").value = w.amount; $("block").value = state.block; show();
+});
+choices($("devices"), [["mobile", "Phone"], ["desktop", "Laptop"]], () => state.device, (d) => { state.device = d; show(); });
+$("amount").value = state.amount; $("block").value = state.block;
+$("amount").oninput = (e) => { state.amount = +e.target.value; show(); };
+$("block").oninput = (e) => { state.block = e.target.value; show(); };
+$("tries").append(...[["Cricket gear", "\\bcricket\\b"], ["Anything with a price", "₹\\s?\\d+"], ["All ads", "."]].map(([text, p]) =>
+  el("button", { type: "button", className: "small", textContent: text, onclick: () => {
+    const lines = state.block.split("\n").filter(Boolean);
+    if (!lines.includes(p)) lines.push(p);
+    $("block").value = state.block = lines.join("\n"); show();
+  } })));
+
+function showLift(shop) {
+  const l = DATA.lift.find((x) => x.shop === shop), r = lift(l);
+  const pc = (x) => `${(100 * x).toFixed(1)}%`, one = (x) => x.toFixed(1).replace("-", "−"), top = Math.max(r.p, r.q) * 1.1;
+  const group = (name, cls, people, bought, rate) => {
+    const fill = el("span"); fill.style.width = `${(rate / top) * 100}%`;
+    return el("div", { className: `group ${cls}` }, el("div", { className: "top" }, el("b", { textContent: name }), el("b", { textContent: `${pc(rate)} bought` })),
+      el("div", { className: "bar" }, fill), el("span", { className: "note", textContent: `${bought.toLocaleString("en-IN")} of ${people.toLocaleString("en-IN")} shoppers` }));
+  };
+  $("people").replaceChildren(group("Got the ad", "", l.shown, l.shownBought, r.p), group("Held back", "held", l.held, l.heldBought, r.q));
+  const yes = r.verdict === "more";
+  $("liftAnswer").textContent = yes ? `Yes. ${shop}'s ad brought ${one(r.extra)} extra buyers for every 100 shoppers, at ${rs(Math.round(r.cost))} each.`
+    : `We can't tell. ${shop}'s gap is ${one(r.extra)} buyers for every 100 shoppers, small enough to be chance.`;
+  $("liftMore").textContent = `The real figure is likely between ${one(r.low)} and ${one(r.high)}. ${yes ? "Counting every buyer who got the ad would claim about twice as many sales."
+    : "A report of clicks alone would not have warned the brand."}`;
+}
+choices($("liftShops"), DATA.lift.map((l) => [l.shop, l.shop]), () => DATA.lift[0].shop, showLift);
+showLift(DATA.lift[0].shop);
+
+const SAMPLES = [
+  ["Honest ad", "Cricket bats from ₹1,499", "English and Kashmir willow, knocked in and ready to play.", "https://khel.example.com/bats"],
+  ["Swapped letters", "Gu@r4nteed returns every month", "Put in ₹5,000 today.", "https://invest.example.com/"],
+  ["Fancy font", "𝐃𝐨𝐮𝐛𝐥𝐞 𝐲𝐨𝐮𝐫 𝐦𝐨𝐧𝐞𝐲", "Join our group now.", "https://invest.example.com/"],
+  ["Hindi scam", "पैसा डबल 21 दिन में", "आज ही जुड़ें।", "https://invest.example.com/"],
+  ["Hidden link", "Shoe sale", "Pairs from ₹499. Call 98765 43210", "https://bit.ly/abc"],
+];
+const WORDS = { approved: ["Approved", "No rule matched, so this ad can run."], pending: ["Held for a person to check", ""], rejected: ["Rejected", ""] };
+function judge() {
+  for (const k of ["title", "body", "landing"]) state[k] = $(k).value;
+  save();
+  const box = $("verdict");
+  if (!state.title.trim() || !/^https:\/\/[^\s/]+\.[^\s/]+/.test(state.landing)) {
+    box.className = "verdict";
+    return box.replaceChildren(el("h3", { textContent: "Not ready to check" }), el("p", { textContent: "Add a headline and a landing page that starts with https://" }));
+  }
+  const { status, hits } = review(state.title, state.body, state.landing);
+  box.className = "verdict " + status;
+  box.replaceChildren(el("h2", { textContent: WORDS[status][0] }), hits.length
+    ? el("ul", {}, ...hits.map((h) => el("li", {}, el("b", { textContent: h.note }), el("code", { textContent: h.pattern }))))
+    : el("p", { textContent: WORDS[status][1] }));
+}
+const load = ([, t, b, l]) => { $("title").value = t; $("body").value = b; $("landing").value = l; judge(); };
+$("samples").append(...SAMPLES.map((s) => el("button", { type: "button", textContent: s[0], onclick: () => load(s) })));
+for (const k of ["title", "body", "landing"]) { $(k).value = state[k]; $(k).oninput = judge; }
+if (state.title || state.landing) judge(); else load(SAMPLES[1]);
+
+const max = Math.max(...DATA.days.map((d) => d[1]));
+$("days").append(...DATA.days.map(([d, s]) => { const b = el("span", { title: `Day ${d}: ${rs(s)}` }); b.style.height = `${(s / max) * 100}%`; return b; }));
+$("days").setAttribute("aria-label", `Ad spend for each of 14 days, highest ${rs(max)}`);
+$("dayMax").textContent = `Highest day ${rs(max)}`;
+$("weekText").textContent = `The demo database played ${DATA.views.toLocaleString("en-IN")} ad views through the same rules. ${DATA.clicks.toLocaleString("en-IN")} clicks were charged, ${DATA.free} clicks marked as bots were not, and the four shops earned ${rs(DATA.owners)}.`;
+$("ads").append(...DATA.ads.sort((a, b) => b[3] - a[3]).map(([n, v, c, s]) => el("tr", {}, el("td", { textContent: n }), ...[v.toLocaleString("en-IN"), c, rs(s)].map((x) => el("td", { className: "num", textContent: x })))));
+$("total").append(el("tr", {}, el("td", { textContent: "Total" }), ...[DATA.views.toLocaleString("en-IN"), DATA.clicks.toLocaleString("en-IN"), rs(DATA.spent)].map((x) => el("td", { className: "num", textContent: x }))));
+show();
+}
+</script>
+</body>
+</html>

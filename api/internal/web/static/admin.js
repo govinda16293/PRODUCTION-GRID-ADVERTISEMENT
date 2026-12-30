@@ -1,0 +1,118 @@
+let token, paying;
+const admin = (method, path, body) => api(method, `/api/admin${path}`, body, { Authorization: `Bearer ${token}` });
+
+signedOut = () => {
+  $("gate").hidden = false;
+  $("app").hidden = true;
+};
+
+$("token").onsubmit = (e) => {
+  e.preventDefault();
+  token = e.target.elements.token.value.trim();
+  act(e.submitter, async () => {
+    await refresh();
+    e.target.reset();
+    $("gate").hidden = true;
+    $("app").hidden = false;
+  });
+};
+
+async function refresh() {
+  const [reviews, rules, sites] = await Promise.all([admin("GET", "/reviews"), admin("GET", "/rules"), admin("GET", "/publishers")]);
+
+  $("no-reviews").hidden = reviews.length > 0;
+  $("reviews").replaceChildren(...reviews.map(review));
+
+  const results = { pending: "Holds for review", rejected: "Refuses" };
+  $("rules").replaceChildren(...rules.map((r) => {
+    const remove = el("button", { className: "plain", textContent: "Remove" });
+    remove.onclick = () => act(remove, async () => {
+      await admin("DELETE", `/rules/${r.id}`);
+      await refresh();
+      say("Rule removed. Ads it stopped stay stopped until they are edited or approved.");
+    });
+    return el("tr", {}, el("td", {}, el("code", { textContent: r.pattern }), el("small", { textContent: r.note })),
+      el("td", { textContent: `${results[r.result]}, ${r.field === "copy" ? "headline and text" : "landing page"}` }),
+      el("td", { className: "n" }, remove));
+  }));
+
+  $("sites").replaceChildren(...sites.map((s) => {
+    const pay = el("button", { className: "plain", textContent: "Record payout", disabled: s.owed_paise === 0 });
+    pay.onclick = () => {
+      paying = s;
+      $("payout-site").textContent = s.domain;
+      $("payout").elements.amount.value = s.owed_paise / 100;
+      $("payout").hidden = false;
+      $("payout").elements.reference.focus();
+    };
+    return el("tr", {}, el("td", {}, s.domain, el("small", { textContent: s.name })),
+      el("td", { className: "n", textContent: `${s.share_bps / 100}%` }), el("td", { className: "n", textContent: rupees(s.owed_paise) }),
+      el("td", { className: "n", textContent: rupees(s.paid_paise) }), el("td", { className: "n" }, pay));
+  }));
+}
+
+function review(c) {
+  const note = el("input", { maxLength: 200 });
+  const decide = (button, decision) => act(button, async () => {
+    const { title, body, image_url, landing_url, reward_text } = c;
+    await admin("POST", `/campaigns/${c.id}/review`, { decision, note: note.value.trim(), title, body, image_url, landing_url, reward_text });
+    await refresh();
+    say(decision === "approved" ? "Ad approved. It can show within seconds." : "Ad refused.");
+  });
+  const approve = el("button", { textContent: "Approve" });
+  const refuse = el("button", { className: "plain", textContent: "Refuse" });
+  approve.onclick = () => decide(approve, "approved");
+  refuse.onclick = () => decide(refuse, "rejected");
+  const ad = el("div", {}, el("p", { textContent: c.title }), el("p", { textContent: c.body }), ...(c.reward_text ? [el("p", { textContent: `Reward: ${c.reward_text}` })] : []));
+  const board = el("div", { className: "board" });
+  if (c.image_url) board.append(el("img", { src: c.image_url, alt: "Ad image" }));
+  board.append(ad);
+  return el("article", { className: "stack" }, board,
+    el("p", { textContent: `Held because: ${c.review_notes.join(". ")}.` }),
+    el("p", {}, "Goes to ", el("a", { href: c.landing_url, target: "_blank", rel: "noopener noreferrer", textContent: c.landing_url })),
+    el("label", {}, "Note to the advertiser, optional ", note),
+    el("div", {}, approve, " ", refuse));
+}
+
+$("rule").onsubmit = (e) => {
+  e.preventDefault();
+  const dry_run = e.submitter.name === "dry_run";
+  const f = e.target.elements;
+  act(e.submitter, async () => {
+    const { ads } = await admin("POST", "/rules", {
+      field: f.field.value, pattern: f.pattern.value, result: f.result.value, note: f.note.value, dry_run,
+    });
+    $("matches").replaceChildren(el("p", { textContent: ads.length ? `Running ads that match: ${ads.map((a) => a.title).join("; ")}` : "No running ad matches." }));
+    if (dry_run) return;
+    e.target.reset();
+    await refresh();
+    say(`Rule added. ${ads.length} running ${ads.length === 1 ? "ad was" : "ads were"} stopped.`);
+  });
+};
+
+$("payout").onsubmit = (e) => {
+  e.preventDefault();
+  const f = e.target.elements;
+  act(e.submitter, async () => {
+    await admin("POST", `/publishers/${paying.id}/payouts`, { amount_paise: paise(f.amount.value), reference: f.reference.value.trim() });
+    e.target.reset();
+    e.target.hidden = true;
+    await refresh();
+    say(`Payout to ${paying.domain} recorded.`);
+  });
+};
+
+$("site").onsubmit = (e) => {
+  e.preventDefault();
+  const f = e.target.elements;
+  act(e.submitter, async () => {
+    const { html } = await admin("POST", "/publishers", {
+      name: f.name.value, domain: f.domain.value, slot: f.slot.value, floor_paise: paise(f.floor.value),
+      share_bps: Math.round(Number(f.share.value) * 100), block_patterns: lines(f.block.value),
+    });
+    $("snippet").hidden = false;
+    $("snippet").querySelector("pre").textContent = html;
+    await refresh();
+    say("Website saved.");
+  });
+};

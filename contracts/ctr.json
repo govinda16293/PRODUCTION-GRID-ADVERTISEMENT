@@ -1,0 +1,28 @@
+{
+  "model": {
+    "version": 1,
+    "intercept": -4.0,
+    "weights": {
+      "campaign=c1": 0.7,
+      "slot=s1": -0.2,
+      "device=mobile": 0.3,
+      "hour=9": 0.1
+    }
+  },
+  "cases": [
+    {
+      "campaign": "c1",
+      "slot": "s1",
+      "device": "mobile",
+      "hour": 9,
+      "ctr": 0.043107254941086116
+    },
+    {
+      "campaign": "new",
+      "slot": "new",
+      "device": "desktop",
+      "hour": 3,
+      "ctr": 0.01798620996209156
+    }
+  ]
+}

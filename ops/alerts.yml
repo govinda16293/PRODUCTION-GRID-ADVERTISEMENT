@@ -1,0 +1,35 @@
+groups:
+  - name: ads
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 2m
+        annotations: { summary: "{{ $labels.job }} is not answering" }
+      - alert: WalletsDoNotMatchLedger
+        expr: api_wallets_not_matching_ledger > 0
+        annotations: { summary: "Stop and find out why: a wallet balance differs from its ledger" }
+      - alert: PaymentNeedsAPerson
+        expr: increase(api_topup_reports_total{result=~"amount_mismatch|other_payment"}[1h]) > 0 or increase(api_refund_reports_total{result="more_than_paid"}[1h]) > 0
+        annotations: { summary: "Razorpay reported a payment or refund that does not fit its order. See the api log" }
+      - alert: JobFailing
+        expr: increase(api_job_failures_total[30m]) > 5
+        annotations: { summary: "Background job {{ $labels.job }} keeps failing" }
+      - alert: MailStuck
+        expr: api_mail_waiting > 20
+        for: 15m
+        annotations: { summary: "Emails are not going out" }
+      - alert: ServerErrors
+        expr: sum(rate(api_request_seconds_count{status=~"5.."}[5m])) > 0.05
+        for: 5m
+        annotations: { summary: "The dashboard is returning errors" }
+      - alert: AdServerOldInventory
+        expr: adserver_inventory_age_seconds > 60
+        for: 1m
+        annotations: { summary: "The ad server cannot read the database" }
+      - alert: ClicksNotRecorded
+        expr: increase(adserver_failures_total[10m]) > 5
+        annotations: { summary: "Views or clicks are being lost" }
+      - alert: AdsSlow
+        expr: histogram_quantile(0.99, sum by (le) (rate(adserver_ad_seconds_bucket[5m]))) > 0.05
+        for: 10m
+        annotations: { summary: "Choosing an ad takes over 50 ms" }

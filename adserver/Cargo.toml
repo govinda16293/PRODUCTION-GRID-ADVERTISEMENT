@@ -1,0 +1,27 @@
+[package]
+name = "adserver"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+axum = "0.8"
+base64 = "0.22"
+deadpool-postgres = { version = "0.15", features = ["rt_tokio_1"] }
+hmac = "0.13"
+prometheus = { version = "0.14", default-features = false }
+regex = "1"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tokio = { version = "1", features = ["full"] }
+tokio-postgres = { version = "0.7", features = ["with-uuid-1"] }
+tokio-postgres-rustls = "0.13"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["json"] }
+url = "2"
+webpki-roots = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[profile.release]
+lto = "thin"

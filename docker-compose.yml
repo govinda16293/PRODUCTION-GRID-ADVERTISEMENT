@@ -1,0 +1,106 @@
+x-db: &db postgres://ads:${POSTGRES_PASSWORD:?copy .env.example to .env}@db:5432/ads?sslmode=disable
+x-service: &service
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: { driver: json-file, options: { max-size: 20m, max-file: "5" } }
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ads
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ads
+    volumes: ["db:/var/lib/postgresql/data"]
+    restart: unless-stopped
+    healthcheck:
+      test: pg_isready -U ads -h 127.0.0.1
+      interval: 2s
+      retries: 30
+
+  api:
+    <<: *service
+    build: api
+    environment:
+      DATABASE_URL: *db
+      PUBLIC_URL: ${PUBLIC_URL}
+      ADSERVER_PUBLIC_URL: ${ADSERVER_PUBLIC_URL}
+      ADMIN_TOKEN: ${ADMIN_TOKEN}
+      SHOPPER_SECRET: ${SHOPPER_SECRET}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET}
+      RAZORPAY_BASE_URL: ${RAZORPAY_BASE_URL:-}
+      RAZORPAY_CHECKOUT_JS: ${RAZORPAY_CHECKOUT_JS:-}
+      SMTP_HOST: ${SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_INSECURE: ${SMTP_INSECURE:-}
+      MAIL_FROM: ${MAIL_FROM}
+      SELLER_GSTIN: ${SELLER_GSTIN:-}
+      SELLER_NAME: ${SELLER_NAME:-}
+      SELLER_ADDRESS: ${SELLER_ADDRESS:-}
+      METRICS_ADDR: 0.0.0.0:9100
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      db: { condition: service_healthy }
+
+  adserver:
+    <<: *service
+    build: adserver
+    environment:
+      DATABASE_URL: *db
+      TOKEN_SECRET: ${TOKEN_SECRET}
+      SHOPPER_SECRET: ${SHOPPER_SECRET}
+      PUBLIC_URL: ${ADSERVER_PUBLIC_URL}
+      MODEL_PATH: /models/model.json
+      METRICS_ADDR: 0.0.0.0:9101
+    volumes: ["models:/models:ro"]
+    ports: ["127.0.0.1:8081:8081"]
+    depends_on: [api]
+
+  # Learns once a day. It changes nothing until there is enough data.
+  train:
+    <<: *service
+    build: ml
+    environment:
+      DATABASE_URL: *db
+    volumes: ["models:/models"]
+    tmpfs: [/tmp]
+    depends_on: [api]
+    entrypoint: ["sh", "-c", "while true; do sleep 60; python train.py --out /models/model.json; sleep 86340; done"]
+
+  # Development only: docker compose --profile demo up
+  fakerazorpay:
+    profiles: [demo]
+    build: api
+    entrypoint: ["/app/fakerazorpay"]
+    environment:
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET}
+      WEBHOOK_URL: http://api:8080/api/razorpay/webhook
+    ports: ["127.0.0.1:8090:8090"]
+
+  # Adds made-up shops, ads and two weeks of clicks, once.
+  demoseed:
+    profiles: [demo]
+    build: api
+    entrypoint: ["/app/demoseed"]
+    environment:
+      DATABASE_URL: *db
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID}
+    depends_on: [api]
+
+  # Shows the emails that the demo sends, at http://localhost:8025
+  mail:
+    profiles: [demo]
+    image: axllent/mailpit:v1.27
+    ports: ["127.0.0.1:8025:8025"]
+
+volumes:
+  db:
+  models:

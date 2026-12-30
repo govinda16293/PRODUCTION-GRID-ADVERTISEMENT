@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Hoarding admin</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css">
+<script src="common.js" defer></script>
+<script src="admin.js" defer></script>
+</head>
+<body>
+<header class="bar"><strong class="brand">Hoarding admin</strong></header>
+<p id="message" role="status" aria-live="polite" hidden></p>
+
+<main id="gate">
+  <form id="token" class="stack">
+    <label>Admin token <input name="token" type="password" autocomplete="off" required></label>
+    <button>Open admin</button>
+  </form>
+</main>
+
+<main id="app" hidden>
+  <section aria-labelledby="t-reviews">
+    <h2 id="t-reviews">Ads waiting for review</h2>
+    <p id="no-reviews">Nothing is waiting.</p>
+    <div id="reviews" class="stack"></div>
+  </section>
+
+  <section aria-labelledby="t-rules" class="stack">
+    <h2 id="t-rules">Regex rules</h2>
+    <p>These add to the built-in rules. A new rule also checks ads that are running now. Capitals, styled letters and tricks like gu@rantee do not get around it.</p>
+    <form id="rule" class="cols">
+      <label>Look at <select name="field"><option value="copy">Headline and text</option><option value="landing">Landing page address</option></select></label>
+      <label>Pattern <input name="pattern" maxlength="200" spellcheck="false" placeholder="crypto|bitcoin" required></label>
+      <label>If it matches <select name="result"><option value="pending">Hold for review</option><option value="rejected">Refuse</option></select></label>
+      <label>Reason shown to the advertiser <input name="note" maxlength="200" required></label>
+      <button name="dry_run" value="1">See which ads match</button>
+      <button>Add rule</button>
+    </form>
+    <div id="matches"></div>
+    <div class="scroll"><table><tbody id="rules"></tbody></table></div>
+  </section>
+
+  <section aria-labelledby="t-sites" class="stack">
+    <h2 id="t-sites">Websites</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Website</th><th class="n">Share</th><th class="n">Owed now</th><th class="n">Paid so far</th><th></th></tr></thead>
+      <tbody id="sites"></tbody>
+    </table></div>
+    <form id="payout" class="cols" hidden>
+      <p>Transfer the money from your bank first, then note it here for <strong id="payout-site"></strong>.</p>
+      <label>Amount, ₹ <input name="amount" type="number" min="0.01" step="0.01" required></label>
+      <label>Bank reference (UTR) <input name="reference" minlength="6" maxlength="60" pattern="[A-Za-z0-9_\/\-]+" required></label>
+      <button>Record payout</button>
+    </form>
+    <details>
+      <summary>Add a website or an ad space</summary>
+      <form id="site" class="cols">
+        <label>Name <input name="name" required></label>
+        <label>Domain <input name="domain" placeholder="news.example.in" required></label>
+        <label>Ad space name <input name="slot" value="top" required></label>
+        <label>Lowest price per click, ₹ <input name="floor" type="number" min="0.01" step="0.01" value="1" required></label>
+        <label>Owner's share, % <input name="share" type="number" min="0" max="100" step="0.01" value="70" required></label>
+        <label>Block ads that match, one regex per line <textarea name="block" rows="2" spellcheck="false"></textarea></label>
+        <button>Save website</button>
+      </form>
+      <div id="snippet" class="stack" hidden><p>Paste this into the website where the ad should appear:</p><pre></pre></div>
+    </details>
+  </section>
+</main>
+</body>
+</html>

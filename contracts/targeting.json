@@ -1,0 +1,11 @@
+[
+  {"page": "https://news.example.in/cricket/ipl", "include": [], "exclude": [], "match": true},
+  {"page": "https://news.example.in/cricket/ipl", "include": ["/cricket/"], "exclude": [], "match": true},
+  {"page": "https://news.example.in/politics/x", "include": ["/cricket/", "/football/"], "exclude": [], "match": false},
+  {"page": "https://news.example.in/CRICKET/ipl", "include": ["/cricket/"], "exclude": [], "match": true},
+  {"page": "https://news.example.in/cricket/betting", "include": ["/cricket/"], "exclude": ["bet(ting|s)?\\b"], "match": false},
+  {"page": "https://NEWS.example.in", "include": ["^https://news\\.example\\.in/$"], "exclude": [], "match": true},
+  {"page": "https://news.example.in/a#cricket", "include": ["cricket"], "exclude": [], "match": false},
+  {"page": "https://news.example.in/a?tag=cricket", "include": ["[?&]tag=(cricket|ipl)(&|$)"], "exclude": [], "match": true},
+  {"page": "https://news.example.in/article/2026/12/x", "include": ["/article/20\\d{2}/(0[1-9]|1[0-2])/"], "exclude": [], "match": true}
+]

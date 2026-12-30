@@ -1,0 +1,13 @@
+{
+  "secret": "0123456789abcdef0123456789abcdef",
+  "cases": [
+    {
+      "shopper": "9b74c9897bac770ffc029102a200c5de9b74c9897bac770ffc029102a200c5de",
+      "hash": "sk6J3d_wqiT2e7cD9E_fYFg"
+    },
+    {
+      "shopper": "0000000000000000000000000000000000000000000000000000000000000000",
+      "hash": "sm2pOQd5z-htfr8Ce7PjMow"
+    }
+  ]
+}

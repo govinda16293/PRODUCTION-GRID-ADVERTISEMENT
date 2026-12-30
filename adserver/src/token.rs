@@ -1,0 +1,126 @@
+//! Signed tickets that tie an impression and a click to the auction they came from.
+
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+use hmac::{Hmac, KeyInit, Mac};
+use serde::{Deserialize, Serialize};
+use sha2::Sha256;
+use uuid::Uuid;
+
+const LIFE_SECONDS: i64 = 3600;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Ticket {
+    #[serde(rename = "i")]
+    pub impression: Uuid,
+    #[serde(rename = "c")]
+    pub campaign: Uuid,
+    #[serde(rename = "s")]
+    pub slot: Uuid,
+    #[serde(rename = "p")]
+    pub price_paise: i64,
+    #[serde(rename = "d")]
+    pub device: String,
+    #[serde(rename = "h")]
+    pub hour: u8,
+    #[serde(rename = "t")]
+    pub issued: i64,
+    /// The website's id for the shopper, already hashed, and its order number.
+    #[serde(rename = "u", default, skip_serializing_if = "Option::is_none")]
+    pub shopper: Option<String>,
+    #[serde(rename = "o", default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct Signer(Hmac<Sha256>);
+
+impl Signer {
+    pub fn new(secret: &str) -> Self {
+        Self(Hmac::new_from_slice(secret.as_bytes()).expect("HMAC takes any key length"))
+    }
+
+    fn mac(&self, message: &[u8]) -> Hmac<Sha256> {
+        let mut m = self.0.clone();
+        m.update(message);
+        m
+    }
+
+    pub fn seal(&self, ticket: &Ticket) -> String {
+        let body = B64.encode(serde_json::to_vec(ticket).expect("ticket is plain data"));
+        let sig = B64.encode(self.mac(body.as_bytes()).finalize().into_bytes());
+        format!("{body}.{sig}")
+    }
+
+    pub fn open(&self, sealed: &str, now: i64) -> Option<Ticket> {
+        let (body, sig) = sealed.split_once('.')?;
+        self.mac(body.as_bytes()).verify_slice(&B64.decode(sig).ok()?).ok()?;
+        let t: Ticket = serde_json::from_slice(&B64.decode(body).ok()?).ok()?;
+        (now - t.issued <= LIFE_SECONDS).then_some(t)
+    }
+
+    /// Turns a website's shopper id into ours. The API makes the same hash from
+    /// the ids that advertisers send with their sales.
+    pub fn shopper(&self, id: &str) -> String {
+        let m = self.mac(format!("shopper\n{id}").as_bytes());
+        format!("s{}", B64.encode(&m.finalize().into_bytes()[..16]))
+    }
+
+    /// A fixed place from 0 to 99 for this shopper in this campaign's lift test.
+    pub fn bucket(&self, campaign: &str, shopper: &str) -> u8 {
+        let m = self.mac(format!("lift\n{campaign}\n{shopper}").as_bytes()).finalize().into_bytes();
+        (u32::from_be_bytes([m[0], m[1], m[2], m[3]]) % 100) as u8
+    }
+
+    /// Stands in for a visitor for one day without storing their IP address.
+    pub fn visitor(&self, day: i64, ip: &str, user_agent: &str) -> String {
+        let m = self.mac(format!("visitor\n{day}\n{ip}\n{user_agent}").as_bytes());
+        B64.encode(&m.finalize().into_bytes()[..16])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip_tamper_and_expiry() {
+        let s = Signer::new("k");
+        let t = Ticket {
+            impression: Uuid::new_v4(),
+            campaign: Uuid::new_v4(),
+            slot: Uuid::new_v4(),
+            price_paise: 250,
+            device: "mobile".into(),
+            hour: 9,
+            issued: 1000,
+            shopper: Some("sabc".into()),
+            order: None,
+        };
+        let sealed = s.seal(&t);
+        assert_eq!(s.open(&sealed, 1000), Some(t.clone()));
+        assert_eq!(s.open(&sealed, 1001 + LIFE_SECONDS), None);
+        assert_eq!(Signer::new("other").open(&sealed, 1000), None);
+        let forged = s.seal(&Ticket { price_paise: 1, ..t });
+        let mixed = format!("{}.{}", forged.split_once('.').unwrap().0, sealed.split_once('.').unwrap().1);
+        assert_eq!(s.open(&mixed, 1000), None);
+        assert_eq!(s.open("garbage", 1000), None);
+    }
+
+    /// The Go API runs the same file, so sales match the people who saw an ad.
+    #[test]
+    fn shopper_contract() {
+        let f: serde_json::Value = serde_json::from_str(include_str!("../../contracts/shopper.json")).unwrap();
+        let s = Signer::new(f["secret"].as_str().unwrap());
+        for c in f["cases"].as_array().unwrap() {
+            assert_eq!(s.shopper(c["shopper"].as_str().unwrap()), c["hash"].as_str().unwrap());
+        }
+    }
+
+    #[test]
+    fn lift_buckets_are_fixed_and_even() {
+        let s = Signer::new("k");
+        assert_eq!(s.bucket("c", "x"), s.bucket("c", "x"));
+        let held = (0..20_000).filter(|i| s.bucket("c", &i.to_string()) < 20).count();
+        assert!((3_800..4_200).contains(&held), "{held}");
+    }
+}

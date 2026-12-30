@@ -1,0 +1,985 @@
+//go:build e2e
+
+// End-to-end test: starts the API, the ad server and the pretend Razorpay, and
+// drives them over HTTP. It needs an empty throwaway database:
+//
+//	DATABASE_URL=... ADSERVER_BIN=../adserver/target/release/adserver go test -tags e2e ./tests
+package tests
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/net/dns/dnsmessage"
+
+	"adplatform/api/internal/gst"
+	"adplatform/api/internal/razorpay"
+)
+
+const (
+	apiURL        = "http://127.0.0.1:18080"
+	noTax         = "http://127.0.0.1:18082" // a second copy of the API, for a business without GST
+	adsURL        = "http://127.0.0.1:18081"
+	fakeURL       = "http://127.0.0.1:18090"
+	hookKey       = "hook-secret"
+	shopperSecret = "abcdef0123456789abcdef0123456789"
+	phone         = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36"
+)
+
+type obj = map[string]any
+
+type client struct {
+	t *testing.T
+	*http.Client
+}
+
+func newClient(t *testing.T) *client {
+	jar, _ := cookiejar.New(nil)
+	return &client{t, &http.Client{Jar: jar, Timeout: 20 * time.Second}}
+}
+
+func (c *client) call(want int, method, address string, body any, headers ...string) obj {
+	c.t.Helper()
+	raw, ok := body.([]byte)
+	if !ok {
+		raw, _ = json.Marshal(body)
+	}
+	req, _ := http.NewRequest(method, address, bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	for i := 0; i < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
+	res, err := c.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	if res.StatusCode != want {
+		c.t.Fatalf("%s %s: got %d %s, want %d", method, address, res.StatusCode, b, want)
+	}
+	var out obj
+	_ = json.Unmarshal(b, &out)
+	return out
+}
+
+// inbox is a mail server that keeps what it is sent.
+type inbox struct {
+	mu   sync.Mutex
+	mail map[string]string // newest message for each address
+}
+
+func openInbox(t *testing.T) (*inbox, string) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	in := &inbox{mail: map[string]string{}}
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go in.serve(conn)
+		}
+	}()
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	return in, port
+}
+
+func (in *inbox) serve(conn net.Conn) {
+	defer conn.Close()
+	fmt.Fprint(conn, "220 test\r\n")
+	r, to := bufio.NewReader(conn), ""
+	for {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			return
+		}
+		switch cmd := strings.ToUpper(strings.TrimSpace(line)); {
+		case strings.HasPrefix(cmd, "RCPT"):
+			to = strings.Trim(line[strings.Index(line, "<"):], "<>\r\n ")
+			fmt.Fprint(conn, "250 ok\r\n")
+		case cmd == "DATA":
+			fmt.Fprint(conn, "354 go\r\n")
+			var b strings.Builder
+			for {
+				l, err := r.ReadString('\n')
+				if err != nil {
+					return
+				}
+				if l == ".\r\n" {
+					break
+				}
+				b.WriteString(l)
+			}
+			in.mu.Lock()
+			in.mail[to] = b.String()
+			in.mu.Unlock()
+			fmt.Fprint(conn, "250 ok\r\n")
+		case cmd == "QUIT":
+			fmt.Fprint(conn, "221 bye\r\n")
+			return
+		default:
+			fmt.Fprint(conn, "250 ok\r\n")
+		}
+	}
+}
+
+// link waits for an emailed link and returns its secret.
+func (in *inbox) link(t *testing.T, address, purpose string) (token string) {
+	t.Helper()
+	re := regexp.MustCompile(`#` + purpose + `=([\w-]+)`)
+	eventually(t, 15*time.Second, purpose+" email", func() bool {
+		in.mu.Lock()
+		defer in.mu.Unlock()
+		m := re.FindStringSubmatch(in.mail[address])
+		if m == nil {
+			return false
+		}
+		token = m[1]
+		delete(in.mail, address)
+		return true
+	})
+	return token
+}
+
+const password = "long enough pw"
+
+// signup makes an account that is ready to spend, billed in the given state.
+func (c *client) signup(in *inbox, name, state string) *client {
+	c.t.Helper()
+	c.call(200, "POST", apiURL+"/api/signup", obj{"email": name + "@example.in", "password": password, "company": name})
+	c.call(200, "POST", apiURL+"/api/verify-email", obj{"token": in.link(c.t, name+"@example.in", "verify")})
+	c.call(200, "PUT", apiURL+"/api/billing", obj{"name": name, "address": "1 Mall Road", "state_code": state, "gstin": ""})
+	return c
+}
+
+func (c *client) documents() (out []obj) {
+	c.t.Helper()
+	res, err := c.Get(apiURL + "/api/documents")
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	_ = json.NewDecoder(res.Body).Decode(&out)
+	return out
+}
+
+func (c *client) balance() int64 {
+	c.t.Helper()
+	return int64(c.call(200, "GET", apiURL+"/api/me", nil)["balance_paise"].(float64))
+}
+
+// pay adds paise to the wallet, plus 18% GST, and pays in the pretend checkout.
+func (c *client) pay(paise int64, silent bool) (order, payment, signature string) {
+	c.t.Helper()
+	o := c.call(201, "POST", apiURL+"/api/wallet/orders", obj{"amount_paise": paise})
+	p := c.call(200, "POST", fakeURL+"/fake/pay", obj{"order_id": o["order_id"], "silent": silent})
+	return p["razorpay_order_id"].(string), p["razorpay_payment_id"].(string), p["razorpay_signature"].(string)
+}
+
+func hook(c *client, want int, id string, event obj) {
+	c.t.Helper()
+	b, _ := json.Marshal(event)
+	c.call(want, "POST", apiURL+"/api/razorpay/webhook", b,
+		"X-Razorpay-Event-Id", id, "X-Razorpay-Signature", razorpay.Sign(hookKey, b))
+}
+
+func captured(order, payment string, paise int64) obj {
+	return obj{"event": "payment.captured", "payload": obj{"payment": obj{"entity": obj{
+		"id": payment, "order_id": order, "amount": paise, "currency": "INR", "status": "captured"}}}}
+}
+
+func refund(id, payment string, paise int64) obj {
+	return obj{"event": "refund.processed", "payload": obj{"refund": obj{"entity": obj{
+		"id": id, "payment_id": payment, "amount": paise}}}}
+}
+
+func eventually(t *testing.T, limit time.Duration, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(limit); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatalf("timed out: %s", what)
+}
+
+func withGST(paise int64) int64 { return paise * 118 / 100 }
+
+func start(t *testing.T, bin string, env ...string) {
+	t.Helper()
+	cmd := exec.Command(bin)
+	cmd.Env = append(os.Environ(), env...)
+	log, _ := os.Create(filepath.Join(t.TempDir(), "log"))
+	cmd.Stdout, cmd.Stderr = log, log
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Signal(syscall.SIGTERM)
+		_ = cmd.Wait()
+		if t.Failed() {
+			b, _ := os.ReadFile(log.Name())
+			t.Logf("%s:\n%s", filepath.Base(bin), b)
+		}
+	})
+}
+
+type adResult struct {
+	Title         string `json:"title"`
+	Reward        string `json:"reward"`
+	ClickURL      string `json:"click_url"`
+	ImpressionURL string `json:"impression_url"`
+}
+
+// get acts as one visitor's browser. It does not follow redirects.
+func get(t *testing.T, address, ip, agent string, headers ...string) (int, string, []byte) {
+	req, _ := http.NewRequest("GET", address, nil)
+	req.Header.Set("User-Agent", agent)
+	req.Header.Set("X-Forwarded-For", ip)
+	for i := 0; i < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
+	hc := http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := hc.Do(req)
+	if err != nil {
+		t.Error(err)
+		return 0, "", nil
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	return res.StatusCode, res.Header.Get("Location"), b
+}
+
+func ad(t *testing.T, slot, page, agent string, headers ...string) *adResult {
+	return adFor(t, slot, page, "", agent, headers...)
+}
+
+func adFor(t *testing.T, slot, page, more, agent string, headers ...string) *adResult {
+	status, _, b := get(t, adsURL+"/v1/ad?slot="+slot+"&url="+url.QueryEscape(page)+more, "198.51.100.1", agent, headers...)
+	if status != 200 {
+		return nil
+	}
+	var a adResult
+	if err := json.Unmarshal(b, &a); err != nil {
+		t.Error(err)
+	}
+	return &a
+}
+
+// openDNS is a DNS server that answers TXT questions from records.
+func openDNS(t *testing.T, records *sync.Map) string {
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	go func() {
+		buf := make([]byte, 1500)
+		for {
+			n, from, err := conn.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			var m dnsmessage.Message
+			if m.Unpack(buf[:n]) != nil || len(m.Questions) != 1 {
+				continue
+			}
+			q := m.Questions[0]
+			m.Response, m.RecursionAvailable, m.Additionals = true, true, nil
+			if v, ok := records.Load(q.Name.String()); ok && q.Type == dnsmessage.TypeTXT {
+				m.Answers = []dnsmessage.Resource{{Header: dnsmessage.ResourceHeader{Name: q.Name, Type: q.Type, Class: q.Class},
+					Body: &dnsmessage.TXTResource{TXT: []string{v.(string)}}}}
+			} else {
+				m.RCode = dnsmessage.RCodeNameError
+			}
+			if out, err := m.Pack(); err == nil {
+				_, _ = conn.WriteTo(out, from)
+			}
+		}
+	}()
+	return conn.LocalAddr().String()
+}
+
+func shopperID(n int) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("+91980000%04d", n))))
+}
+
+func TestPlatform(t *testing.T) {
+	ctx := context.Background()
+	db, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	var tables int
+	if err := db.QueryRow(ctx, `select count(*) from pg_tables where schemaname = 'public'`).Scan(&tables); err != nil {
+		t.Fatal(err)
+	}
+	if tables != 0 {
+		t.Fatal("DATABASE_URL is not an empty database; refusing to run")
+	}
+
+	bin := t.TempDir()
+	if out, err := exec.Command("go", "build", "-o", bin, "../cmd/...").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	shared := []string{"RAZORPAY_KEY_ID=rzp_test_fake", "RAZORPAY_KEY_SECRET=key-secret", "RAZORPAY_WEBHOOK_SECRET=" + hookKey}
+	start(t, filepath.Join(bin, "fakerazorpay"), append(shared, "LISTEN_ADDR=127.0.0.1:18090", "WEBHOOK_URL="+apiURL+"/api/razorpay/webhook")...)
+	in, smtpPort := openInbox(t)
+	records := &sync.Map{}
+	dns := openDNS(t, records)
+	apiEnv := append(shared, "RAZORPAY_BASE_URL="+fakeURL, "RAZORPAY_CHECKOUT_JS="+fakeURL+"/checkout.js", "ADMIN_TOKEN=admin",
+		"PUBLIC_URL="+apiURL, "ADSERVER_PUBLIC_URL="+adsURL, "SMTP_HOST=127.0.0.1", "SMTP_PORT="+smtpPort, "SMTP_INSECURE=true",
+		"SHOPPER_SECRET="+shopperSecret, "DNS_SERVER="+dns, "MAIL_FROM=Ads <ads@example.in>")
+	apiEnv = apiEnv[:len(apiEnv):len(apiEnv)]
+	start(t, filepath.Join(bin, "api"), append(apiEnv, "LISTEN_ADDR=127.0.0.1:18080", "METRICS_ADDR=127.0.0.1:19100",
+		"SELLER_GSTIN=27AAPFU0939F1ZV", "SELLER_NAME=Ads Ltd", "SELLER_ADDRESS=1 Test Street, Mumbai")...)
+	start(t, filepath.Join(bin, "api"), append(apiEnv, "LISTEN_ADDR=127.0.0.1:18082", "METRICS_ADDR=127.0.0.1:19102")...)
+	start(t, os.Getenv("ADSERVER_BIN"), "LISTEN_ADDR=127.0.0.1:18081", "METRICS_ADDR=127.0.0.1:19101", "PUBLIC_URL="+adsURL, "TRUST_PROXY=true",
+		"TOKEN_SECRET=0123456789abcdef0123456789abcdef", "SHOPPER_SECRET="+shopperSecret, "EXPLORE_PERCENT=0",
+		"MODEL_PATH="+filepath.Join(bin, "none.json"))
+	for _, u := range []string{apiURL + "/healthz", noTax + "/healthz", adsURL + "/healthz"} {
+		eventually(t, 15*time.Second, u, func() bool {
+			res, err := http.Get(u)
+			if err != nil {
+				return false
+			}
+			res.Body.Close()
+			return res.StatusCode == 200
+		})
+	}
+
+	// The seller is in Maharashtra (27). Asha is too; Ravi is in Punjab (03).
+	asha, ravi, nobody := newClient(t).signup(in, "asha", "27"), newClient(t).signup(in, "ravi", "03"), newClient(t)
+	const page = "https://news.example.in/cricket/final"
+
+	// Paid, but the browser closed and the webhook was lost. The API must find it by itself.
+	lost := newClient(t).signup(in, "lost", "03")
+	lostOrder, _, _ := lost.pay(700_00, true)
+	if _, err := db.Exec(ctx, `update topups set next_check_at = now() where order_id = $1`, lostOrder); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("accounts", func(t *testing.T) {
+		nobody.t = t
+		nobody.call(401, "GET", apiURL+"/api/me", nil)
+		nobody.call(409, "POST", apiURL+"/api/signup", obj{"email": "Asha@example.in", "password": password, "company": "x"})
+		nobody.call(400, "POST", apiURL+"/api/signup", obj{"email": "a@b", "password": password, "company": "x"})
+		nobody.call(401, "POST", apiURL+"/api/login", obj{"email": "asha@example.in", "password": "wrong password"})
+		nobody.call(415, "POST", apiURL+"/api/login", obj{}, "Content-Type", "text/plain")
+		nobody.call(401, "GET", apiURL+"/api/admin/reviews", nil, "Authorization", "Bearer nope")
+	})
+
+	t.Run("email must be confirmed", func(t *testing.T) {
+		c := newClient(t)
+		c.call(200, "POST", apiURL+"/api/signup", obj{"email": "new@example.in", "password": password, "company": "New"})
+		c.call(403, "POST", apiURL+"/api/wallet/orders", obj{"amount_paise": 1000_00})
+		c.call(403, "POST", apiURL+"/api/campaigns", obj{})
+		old := in.link(t, "new@example.in", "verify")
+		c.call(200, "POST", apiURL+"/api/resend-verification", nil)
+		c.call(400, "POST", apiURL+"/api/verify-email", obj{"token": old})
+		c.call(200, "POST", apiURL+"/api/verify-email", obj{"token": in.link(t, "new@example.in", "verify")})
+		// Billing details come next, because GST documents need them.
+		if e := c.call(400, "POST", apiURL+"/api/wallet/orders", obj{"amount_paise": 1000_00})["error"].(string); !strings.Contains(e, "billing") {
+			t.Fatal(e)
+		}
+		c.call(400, "PUT", apiURL+"/api/billing", obj{"name": "New", "address": "x", "state_code": "27", "gstin": "27AAPFU0939F1ZW"})
+	})
+
+	t.Run("password reset", func(t *testing.T) {
+		const address = "new@example.in"
+		thief, owner := newClient(t), newClient(t)
+		thief.call(200, "POST", apiURL+"/api/login", obj{"email": address, "password": password})
+		owner.call(200, "POST", apiURL+"/api/forgot-password", obj{"email": "stranger@example.in"})
+		owner.call(200, "POST", apiURL+"/api/forgot-password", obj{"email": address})
+		token := in.link(t, address, "reset")
+		owner.call(400, "POST", apiURL+"/api/verify-email", obj{"token": token})
+		owner.call(400, "POST", apiURL+"/api/reset-password", obj{"token": token, "password": "short"})
+		owner.call(200, "POST", apiURL+"/api/reset-password", obj{"token": token, "password": "a brand new one"})
+		owner.call(400, "POST", apiURL+"/api/reset-password", obj{"token": token, "password": "a brand new two"})
+		thief.call(401, "GET", apiURL+"/api/me", nil)
+		owner.call(401, "POST", apiURL+"/api/login", obj{"email": address, "password": password})
+		owner.call(200, "POST", apiURL+"/api/login", obj{"email": address, "password": "a brand new one"})
+	})
+
+	t.Run("guessing is slowed down", func(t *testing.T) {
+		for range 9 { // one wrong try was made above
+			nobody.call(401, "POST", apiURL+"/api/login", obj{"email": "asha@example.in", "password": "wrong password"})
+		}
+		nobody.call(429, "POST", apiURL+"/api/login", obj{"email": "asha@example.in", "password": password})
+	})
+
+	t.Run("money is added once", func(t *testing.T) {
+		order, payment, sig := asha.pay(1000_00, false) // the webhook races the calls below
+		verify := obj{"order_id": order, "payment_id": payment, "signature": sig}
+		asha.call(400, "POST", apiURL+"/api/wallet/verify", obj{"order_id": order, "payment_id": payment, "signature": strings.Repeat("0", 64)})
+		ravi.call(404, "POST", apiURL+"/api/wallet/verify", verify)
+		var wg sync.WaitGroup
+		for i := range 10 {
+			wg.Add(2)
+			go func() { defer wg.Done(); asha.call(200, "POST", apiURL+"/api/wallet/verify", verify) }()
+			go func() {
+				defer wg.Done()
+				hook(asha, 200, fmt.Sprintf("evt_%d", i%5), captured(order, payment, withGST(1000_00)))
+			}()
+		}
+		wg.Wait()
+		if b := asha.balance(); b != 1000_00 {
+			t.Fatalf("balance %d", b)
+		}
+		asha.call(400, "POST", apiURL+"/api/wallet/orders", obj{"amount_paise": 99_00})
+	})
+
+	t.Run("a business without GST", func(t *testing.T) {
+		c := newClient(t)
+		c.call(200, "POST", noTax+"/api/login", obj{"email": "ravi@example.in", "password": password})
+		o := c.call(201, "POST", noTax+"/api/wallet/orders", obj{"amount_paise": 200_00})
+		if o["amount_paise"] != o["wallet_paise"] {
+			t.Fatal(o)
+		}
+		p := c.call(200, "POST", fakeURL+"/fake/pay", obj{"order_id": o["order_id"], "silent": true})
+		c.call(200, "POST", noTax+"/api/wallet/verify", obj{"order_id": o["order_id"], "payment_id": p["razorpay_payment_id"], "signature": p["razorpay_signature"]})
+		hook(c, 200, "n1", refund("rfnd_N", p["razorpay_payment_id"].(string), 200_00))
+		if b := c.balance(); b != 0 {
+			t.Fatalf("balance %d", b)
+		}
+		if d := ravi.documents(); len(d) != 0 {
+			t.Fatal(d)
+		}
+	})
+
+	t.Run("webhooks that must not add money", func(t *testing.T) {
+		order, payment, _ := ravi.pay(500_00, true)
+		event, _ := json.Marshal(captured(order, payment, withGST(500_00)))
+		nobody.call(401, "POST", apiURL+"/api/razorpay/webhook", event, "X-Razorpay-Event-Id", "f1", "X-Razorpay-Signature", razorpay.Sign("guess", event))
+		hook(nobody, 200, "f2", captured(order, payment, 5000_00))
+		hook(nobody, 200, "f3", captured("order_notOurs", "pay_notOurs", 500_00))
+		if b := ravi.balance(); b != 0 {
+			t.Fatalf("balance %d", b)
+		}
+		hook(nobody, 200, "f4", captured(order, payment, withGST(500_00)))
+		if b := ravi.balance(); b != 500_00 {
+			t.Fatalf("balance %d", b)
+		}
+	})
+
+	t.Run("refund, even before its payment is known", func(t *testing.T) {
+		order, payment, _ := ravi.pay(300_00, true)
+		hook(nobody, 200, "r1", refund("rfnd_A", payment, withGST(100_00)))
+		hook(nobody, 200, "r2", refund("rfnd_A", payment, withGST(100_00)))
+		hook(nobody, 200, "r3", captured(order, payment, withGST(300_00)))
+		if b := ravi.balance(); b != 700_00 {
+			t.Fatalf("balance %d, want 70000", b)
+		}
+		// Refund the rest in uneven parts. All of the tax must come back too.
+		hook(nobody, 200, "r4", refund("rfnd_B", payment, 333))
+		hook(nobody, 200, "r5", refund("rfnd_C", payment, withGST(200_00)-333))
+		hook(nobody, 200, "r6", refund("rfnd_D", payment, 1))
+		if b := ravi.balance(); b != 500_00 {
+			t.Fatalf("balance %d, want 50000", b)
+		}
+	})
+
+	t.Run("GST documents", func(t *testing.T) {
+		d := asha.documents()
+		if len(d) != 1 || d[0]["kind"] != "receipt_voucher" || d[0]["taxable_paise"] != 1000_00.0 ||
+			d[0]["cgst_paise"] != 90_00.0 || d[0]["sgst_paise"] != 90_00.0 || d[0]["igst_paise"] != 0.0 {
+			t.Fatal(d)
+		}
+		page := apiURL + "/documents/" + d[0]["id"].(string)
+		ravi.call(404, "GET", page, nil)
+		res, err := asha.Get(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		for _, want := range []string{d[0]["number"].(string), "₹1,180.00", "27AAPFU0939F1ZV", gst.SAC, "Maharashtra (27)"} {
+			if !strings.Contains(string(b), want) {
+				t.Errorf("page has no %q", want)
+			}
+		}
+		var igst, others int64
+		if err := db.QueryRow(ctx, `select sum(case kind when 'receipt_voucher' then d.igst_paise else -d.igst_paise end), sum(d.cgst_paise + d.sgst_paise)
+			from documents d join advertisers a on a.id = advertiser_id where email = 'ravi@example.in'`).Scan(&igst, &others); err != nil {
+			t.Fatal(err)
+		}
+		if igst != 90_00 || others != 0 { // only the tax on the ₹500 that he kept
+			t.Fatalf("igst %d, others %d", igst, others)
+		}
+	})
+
+	slot := nobody.call(201, "POST", apiURL+"/api/admin/publishers",
+		obj{"name": "News", "domain": "example.in", "slot": "top", "floor_paise": 100}, "Authorization", "Bearer admin")["slot_id"].(string)
+	campaign := func(title string, bid, budget int64, include ...string) obj {
+		return obj{"name": title, "title": title, "body": "Free delivery in Patiala.", "landing_url": "https://shop.example.com/" + url.PathEscape(title),
+			"bid_paise": bid, "daily_budget_paise": budget, "include_url_patterns": include,
+			"pacing": "asap", "frequency_cap": 0}
+	}
+
+	bats := asha.call(201, "POST", apiURL+"/api/campaigns", campaign("Cricket bats", 500, 50_00, "/cricket/"))["id"].(string)
+	eventually(t, 10*time.Second, "first ad", func() bool { return ad(t, slot, page, phone) != nil })
+
+	t.Run("where ads show", func(t *testing.T) {
+		if ad(t, slot, "https://news.example.in/politics", phone) != nil {
+			t.Error("shown on a page that does not match")
+		}
+		if ad(t, slot, "https://evil.com/cricket/", phone) != nil {
+			t.Error("shown on another site")
+		}
+		if ad(t, slot, page, phone, "Origin", "https://evil.com") != nil {
+			t.Error("shown to another origin")
+		}
+		if ad(t, slot, page, "Googlebot/2.1") != nil {
+			t.Error("shown to a bot")
+		}
+		for _, p := range []string{"(", `\Qx\E`} {
+			asha.call(400, "POST", apiURL+"/api/campaigns", campaign("Bad", 500, 50_00, p))
+		}
+	})
+
+	t.Run("a click is charged once", func(t *testing.T) {
+		before := asha.balance()
+		a := ad(t, slot, page, phone)
+		click := func(address, ip, agent string) {
+			status, to, _ := get(t, address, ip, agent)
+			if status != 303 || to != "https://shop.example.com/Cricket%20bats" {
+				t.Fatalf("click: %d %q", status, to)
+			}
+		}
+		click(a.ClickURL, "203.0.113.1", phone) // never seen, so free
+		if asha.balance() != before {
+			t.Fatal("charged for an ad nobody saw")
+		}
+		get(t, a.ImpressionURL, "203.0.113.1", phone)
+		for range 3 {
+			click(a.ClickURL, "203.0.113.1", phone)
+		}
+		b := ad(t, slot, page, phone)
+		get(t, b.ImpressionURL, "203.0.113.1", phone)
+		click(b.ClickURL, "203.0.113.1", phone) // same visitor again
+		c := ad(t, slot, page, phone)
+		get(t, c.ImpressionURL, "203.0.113.2", phone)
+		click(c.ClickURL, "203.0.113.2", "curl/8")
+		if got := before - asha.balance(); got != 100 {
+			t.Fatalf("charged %d, want the 100 paise floor once", got)
+		}
+		if status, _, _ := get(t, a.ClickURL+"x", "203.0.113.1", phone); status != 410 {
+			t.Fatalf("changed link: %d", status)
+		}
+	})
+
+	t.Run("second price", func(t *testing.T) {
+		ravi.call(201, "POST", apiURL+"/api/campaigns", campaign("Helmets", 300, 50_00))
+		eventually(t, 10*time.Second, "price of 300", func() bool {
+			a := ad(t, slot, page, phone)
+			get(t, a.ImpressionURL, "203.0.113.50", phone)
+			var price int64
+			_ = db.QueryRow(ctx, `select price_paise from impressions order by created_at desc limit 1`).Scan(&price)
+			return a.Title == "Cricket bats" && price == 300
+		})
+	})
+
+	t.Run("clicks together cannot overspend the budget", func(t *testing.T) {
+		var wg sync.WaitGroup
+		for i := range 60 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if a := ad(t, slot, page, phone); a != nil && a.Title == "Cricket bats" {
+					ip := fmt.Sprintf("192.0.2.%d", i)
+					get(t, a.ImpressionURL, ip, phone)
+					get(t, a.ClickURL, ip, phone)
+				}
+			}()
+		}
+		wg.Wait()
+		var spent, over int64
+		if err := db.QueryRow(ctx, `select (select spent_paise from daily_spend where campaign_id = $1),
+			(select count(*) from clicks where campaign_id = $1 and reason = 'over_budget')`, bats).Scan(&spent, &over); err != nil {
+			t.Fatal(err)
+		}
+		// ₹1 from before, then as many ₹3 clicks as fit in ₹50.
+		if spent != 49_00 || over == 0 {
+			t.Fatalf("spent %d with %d refused, want 4900 and some refused", spent, over)
+		}
+	})
+
+	t.Run("website owner's share and payout", func(t *testing.T) {
+		admin := func(want int, method, path string, body any) obj {
+			t.Helper()
+			return nobody.call(want, method, apiURL+"/api/admin"+path, body, "Authorization", "Bearer admin")
+		}
+		var id string
+		var owed, spent int64
+		if err := db.QueryRow(ctx, `select id::text, balance_paise, (select sum(price_paise * 7000 / 10000) from clicks where billed) from publishers`).Scan(&id, &owed, &spent); err != nil {
+			t.Fatal(err)
+		}
+		if owed == 0 || owed != spent {
+			t.Fatalf("owed %d, want %d", owed, spent)
+		}
+		admin(400, "POST", "/publishers/"+id+"/payouts", obj{"amount_paise": owed + 1, "reference": "UTR000001"})
+		admin(200, "POST", "/publishers/"+id+"/payouts", obj{"amount_paise": owed, "reference": "UTR000001"})
+		admin(409, "POST", "/publishers/"+id+"/payouts", obj{"amount_paise": 1, "reference": "UTR000001"})
+	})
+
+	t.Run("monthly invoice", func(t *testing.T) {
+		if _, err := db.Exec(ctx, `update ledger set created_at = now() - interval '1 month' where kind = 'click'
+			and advertiser_id = (select id from advertisers where email = 'asha@example.in')`); err != nil {
+			t.Fatal(err)
+		}
+		seller := gst.Party{Name: "Ads Ltd", Address: "x", StateCode: "27", GSTIN: "27AAPFU0939F1ZV"}
+		for _, want := range []int{1, 0} {
+			var n int
+			if err := db.QueryRow(ctx, `select issue_invoices($1)`, seller).Scan(&n); err != nil || n != want {
+				t.Fatalf("issued %d, want %d (%v)", n, want, err)
+			}
+		}
+		d := asha.documents()[0]
+		if d["kind"] != "tax_invoice" || d["taxable_paise"] != 49_00.0 || d["cgst_paise"] != 441.0 || d["sgst_paise"] != 441.0 {
+			t.Fatal(d)
+		}
+	})
+
+	t.Run("review", func(t *testing.T) {
+		held := ravi.call(201, "POST", apiURL+"/api/campaigns", campaign("Call 98765 43210", 400, 50_00))
+		if held["review_status"] != "pending" {
+			t.Fatal(held)
+		}
+		id := held["id"].(string)
+		asha.call(404, "PUT", apiURL+"/api/campaigns/"+id, campaign("Mine now", 400, 50_00))
+		asha.call(404, "POST", apiURL+"/api/campaigns/"+id+"/status", obj{"status": "paused"})
+		decide := func(want int, title string) {
+			t.Helper()
+			nobody.call(want, "POST", apiURL+"/api/admin/campaigns/"+id+"/review", obj{"decision": "approved", "title": title,
+				"body": held["body"], "image_url": "", "landing_url": held["landing_url"], "reward_text": ""}, "Authorization", "Bearer admin")
+		}
+		decide(409, "What the admin saw before an edit")
+		decide(200, "Call 98765 43210")
+		eventually(t, 10*time.Second, "approved ad", func() bool { a := ad(t, slot, page, phone); return a != nil && a.Title == "Call 98765 43210" })
+		swapped := ravi.call(200, "PUT", apiURL+"/api/campaigns/"+id, campaign("Guaranteed returns", 400, 50_00))
+		if swapped["review_status"] != "rejected" {
+			t.Fatal(swapped)
+		}
+		eventually(t, 10*time.Second, "refused ad gone", func() bool { a := ad(t, slot, page, phone); return a == nil || a.Title == "Helmets" })
+	})
+
+	t.Run("regex rules from the admin", func(t *testing.T) {
+		rule := func(want int, dry bool) obj {
+			t.Helper()
+			return nobody.call(want, "POST", apiURL+"/api/admin/rules", obj{"field": "copy", "pattern": `helmets?\b`, "result": "rejected",
+				"note": "No helmets", "dry_run": dry}, "Authorization", "Bearer admin")
+		}
+		if ads := rule(200, true)["ads"].([]any); len(ads) != 1 {
+			t.Fatal(ads)
+		}
+		if ad(t, slot, page, phone) == nil {
+			t.Fatal("a dry run stopped an ad")
+		}
+		rule(200, false)
+		rule(409, false)
+		eventually(t, 10*time.Second, "helmet ad gone", func() bool { return ad(t, slot, page, phone) == nil })
+		if c := ravi.call(201, "POST", apiURL+"/api/campaigns", campaign("H3lmets on sale", 300, 50_00)); c["review_status"] != "rejected" {
+			t.Fatal(c)
+		}
+	})
+
+	t.Run("a website blocks ads by regex", func(t *testing.T) {
+		ravi.call(201, "POST", apiURL+"/api/campaigns", campaign("Running shoes", 300, 50_00))
+		eventually(t, 10*time.Second, "shoe ad", func() bool { return ad(t, slot, page, phone) != nil })
+		nobody.call(201, "POST", apiURL+"/api/admin/publishers", obj{"name": "News", "domain": "example.in", "slot": "side", "floor_paise": 100,
+			"block_patterns": []string{"shoes?"}}, "Authorization", "Bearer admin")
+		eventually(t, 10*time.Second, "shoe ad blocked", func() bool { return ad(t, slot, page, phone) == nil })
+	})
+
+	// From here on, a shop owner runs their own site and takes only Mira's ads.
+	mira, owner := newClient(t).signup(in, "mira", "27"), newClient(t).signup(in, "owner", "27")
+	{
+		order, payment, sig := mira.pay(2000_00, true)
+		mira.call(200, "POST", apiURL+"/api/wallet/verify", obj{"order_id": order, "payment_id": payment, "signature": sig})
+	}
+	const done = "https://dukaan.example.com/order/success"
+	var shopSite, shopSlot, tea string
+	settings := func(status, mode string, minOrder int64, block ...string) obj {
+		return obj{"status": status, "brand_mode": mode, "min_order_paise": minOrder, "block_patterns": block}
+	}
+	teaAd := func(cap, holdout int, reward string) obj {
+		c := campaign("Assam tea", 500, 1500_00)
+		c["frequency_cap"], c["holdout_pct"], c["reward_text"] = cap, holdout, reward
+		return c
+	}
+
+	t.Run("an owner proves a domain and runs the site", func(t *testing.T) {
+		tea = mira.call(201, "POST", apiURL+"/api/campaigns", teaAd(0, 0, ""))["id"].(string)
+		owner.call(400, "POST", apiURL+"/api/sites", obj{"name": "Dukaan", "domain": "localhost"})
+		c := owner.call(201, "POST", apiURL+"/api/sites", obj{"name": "Dukaan", "domain": "Dukaan.example.com"})
+		check := apiURL + "/api/site-claims/" + c["id"].(string) + "/check"
+		owner.call(409, "POST", check, obj{})
+		records.Store("_hoarding.dukaan.example.com.", "someone else's token")
+		owner.call(409, "POST", check, obj{})
+		records.Store("_hoarding.dukaan.example.com.", c["token"].(string))
+		mira.call(404, "POST", check, obj{})
+		owner.call(200, "POST", check, obj{})
+
+		// A domain that already has an owner stays with them.
+		again := mira.call(201, "POST", apiURL+"/api/sites", obj{"name": "Mine", "domain": "dukaan.example.com"})
+		records.Store("_hoarding.dukaan.example.com.", again["token"].(string))
+		mira.call(409, "POST", apiURL+"/api/site-claims/"+again["id"].(string)+"/check", obj{})
+
+		s := owner.call(200, "GET", apiURL+"/api/sites", nil)["sites"].([]any)[0].(obj)
+		shopSite, shopSlot = s["id"].(string), s["slot_id"].(string)
+		mira.call(404, "PUT", apiURL+"/api/sites/"+shopSite, settings("paused", "open", 0))
+		mira.call(404, "GET", apiURL+"/api/sites/"+shopSite+"/brands", nil)
+		owner.call(400, "PUT", apiURL+"/api/sites/"+shopSite, settings("active", "open", 0, "("))
+		owner.call(200, "PUT", apiURL+"/api/sites/"+shopSite, settings("active", "chosen", 500_00))
+		time.Sleep(5 * time.Second)
+		if ad := adFor(t, shopSlot, done, "&amount=600", phone); ad != nil {
+			t.Fatal("shown before the owner chose a brand", ad.Title)
+		}
+		var miraID string
+		if err := db.QueryRow(ctx, `select id::text from advertisers where email = 'mira@example.in'`).Scan(&miraID); err != nil {
+			t.Fatal(err)
+		}
+		choice := apiURL + "/api/sites/" + shopSite + "/brands/" + miraID
+		mira.call(404, "PUT", choice, obj{"choice": "allow"})
+		owner.call(200, "PUT", choice, obj{"choice": "allow"})
+		eventually(t, 10*time.Second, "chosen brand", func() bool {
+			a := adFor(t, shopSlot, done, "&amount=600", phone)
+			return a != nil && a.Title == "Assam tea"
+		})
+		for _, q := range []string{"&amount=499.99", ""} {
+			if adFor(t, shopSlot, done, q, phone) != nil {
+				t.Errorf("shown for a small or unknown order: %q", q)
+			}
+		}
+		owner.call(200, "PUT", apiURL+"/api/sites/"+shopSite, settings("active", "chosen", 0))
+	})
+
+	t.Run("reward codes", func(t *testing.T) {
+		codes := apiURL + "/api/campaigns/" + tea + "/reward-codes"
+		if c := mira.call(200, "PUT", apiURL+"/api/campaigns/"+tea, teaAd(0, 0, "guaranteed profit")); c["review_status"] != "rejected" {
+			t.Fatal("reward text is not reviewed")
+		}
+		mira.call(200, "PUT", apiURL+"/api/campaigns/"+tea, teaAd(0, 0, "₹100 <off>"))
+		ravi.call(404, "POST", codes, obj{"codes": []string{"X"}})
+		mira.call(200, "POST", codes, obj{"codes": []string{"TEA-1", "TEA-1", "TEA-2"}})
+		reward := func(n int, order string) (body string) {
+			t.Helper()
+			var a *adResult
+			eventually(t, 10*time.Second, "ad with a reward", func() bool {
+				a = adFor(t, shopSlot, done, "&order="+order+"&shopper="+shopperID(n), phone)
+				return a != nil && a.Reward == "₹100 <off>"
+			})
+			ip := fmt.Sprintf("203.0.113.%d", 100+n)
+			if status, to, _ := get(t, a.ClickURL, ip, phone); status != 303 || to == "" {
+				t.Fatalf("a code for an ad that was not seen: %d", status)
+			}
+			get(t, a.ImpressionURL, ip, phone)
+			_, _, b := get(t, a.ClickURL, ip, phone)
+			return string(b)
+		}
+		first := reward(1, "A-1")
+		if !strings.Contains(first, "TEA-") || !strings.Contains(first, "₹100 &lt;off&gt;") || strings.Contains(first, "<off>") {
+			t.Fatal(first)
+		}
+		if again := reward(1, "A-2"); again != first {
+			t.Fatal("the same shopper got a second code")
+		}
+		if other := reward(2, "A-3"); other == first {
+			t.Fatal("two shoppers got one code")
+		}
+		eventually(t, 10*time.Second, "ad without a reward once codes run out", func() bool {
+			a := adFor(t, shopSlot, done, "", phone)
+			return a != nil && a.Reward == ""
+		})
+		o := owner.call(200, "GET", apiURL+"/api/sites", nil)["sites"].([]any)[0].(obj)
+		if o["earned_paise"].(float64) <= 0 || o["views"].(float64) < 3 {
+			t.Fatal(o)
+		}
+		res, err := owner.Get(apiURL + "/api/sites/" + shopSite + "/orders?order=A-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var orders []obj
+		_ = json.NewDecoder(res.Body).Decode(&orders)
+		if len(orders) != 1 || orders[0]["title"] != "Assam tea" || orders[0]["clicked"] != true || orders[0]["earned_paise"] != 70.0 {
+			t.Fatal(orders)
+		}
+	})
+
+	t.Run("frequency cap", func(t *testing.T) {
+		mira.call(200, "PUT", apiURL+"/api/campaigns/"+tea, teaAd(2, 0, ""))
+		who := "&shopper=" + shopperID(50)
+		time.Sleep(5 * time.Second)
+		for i := range 2 {
+			a := adFor(t, shopSlot, done, who, phone)
+			if a == nil {
+				t.Fatalf("no ad for view %d", i+1)
+			}
+			get(t, a.ImpressionURL, "203.0.113.150", phone)
+			get(t, a.ImpressionURL, "203.0.113.150", phone) // the same view again does not count
+		}
+		if adFor(t, shopSlot, done, who, phone) != nil {
+			t.Fatal("shown a third time")
+		}
+		time.Sleep(3 * time.Second) // views read back from the database are the same views
+		if adFor(t, shopSlot, done, "&shopper="+shopperID(51), phone) == nil {
+			t.Fatal("the cap reached another shopper")
+		}
+		// Views that another copy of the ad server saved count too.
+		m := hmac.New(sha256.New, []byte(shopperSecret))
+		m.Write([]byte("shopper\n" + shopperID(52)))
+		if _, err := db.Exec(ctx, `insert into impressions (id, campaign_id, slot_id, price_paise, visitor_hash, device, hour_ist, shopper_hash)
+			select gen_random_uuid(), $1, $2, 100, 'x', 'mobile', 0, $3 from generate_series(1, 2)`,
+			tea, shopSlot, "s"+base64.RawURLEncoding.EncodeToString(m.Sum(nil)[:16])); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, 10*time.Second, "cap from other copies", func() bool {
+			return adFor(t, shopSlot, done, "&shopper="+shopperID(52), phone) == nil
+		})
+	})
+
+	t.Run("lift test", func(t *testing.T) {
+		mira.call(200, "PUT", apiURL+"/api/campaigns/"+tea, teaAd(0, 50, ""))
+		time.Sleep(5 * time.Second)
+		shown := map[int]bool{}
+		for n := 200; n < 260; n++ {
+			for range 2 {
+				shown[n] = adFor(t, shopSlot, done, "&shopper="+shopperID(n), phone) != nil
+			}
+		}
+		lift := func() obj { return mira.call(200, "GET", apiURL+"/api/campaigns/"+tea+"/lift", nil) }
+		eventually(t, 10*time.Second, "both groups", func() bool { l := lift(); return l["shown"].(float64)+l["held"].(float64) == 60 })
+		want := 0
+		for _, s := range shown {
+			if s {
+				want++
+			}
+		}
+		if l := lift(); l["shown"] != float64(want) || want < 15 || want > 45 {
+			t.Fatalf("%v, but %d of 60 saw the ad", l, want)
+		}
+		ravi.call(404, "GET", apiURL+"/api/campaigns/"+tea+"/lift", nil)
+
+		key := "Bearer " + mira.call(200, "POST", apiURL+"/api/conversion-key", obj{})["key"].(string)
+		sale := func(want, n int, key, order string) obj {
+			t.Helper()
+			return nobody.call(want, "POST", apiURL+"/api/conversions", obj{"order_id": order, "shopper": shopperID(n), "amount_paise": 400_00}, "Authorization", key)
+		}
+		sale(401, 200, "Bearer nope", "S-1")
+		nobody.call(400, "POST", apiURL+"/api/conversions", obj{"order_id": "S-0", "shopper": "+919876543210", "amount_paise": 1}, "Authorization", key)
+		if sale(200, 200, key, "S-1")["new"] != true || sale(200, 200, key, "S-1")["new"] != false {
+			t.Fatal("a repeated sale")
+		}
+		sale(200, 999, key, "S-2") // never in the test
+		l := lift()
+		if l["shown_bought"].(float64)+l["held_bought"].(float64) != 1 || (l["shown_bought"] == 1.0) != shown[200] || l["verdict"] != "too_early" {
+			t.Fatal(l)
+		}
+		mira.call(200, "PUT", apiURL+"/api/campaigns/"+tea, teaAd(0, 10, ""))
+		if l := lift(); l["shown"] != 0.0 || l["held"] != 0.0 {
+			t.Fatal("a new split keeps the old groups", l)
+		}
+	})
+
+	t.Run("even pacing and pausing", func(t *testing.T) {
+		owner.call(200, "PUT", apiURL+"/api/sites/"+shopSite, settings("paused", "chosen", 0))
+		eventually(t, 10*time.Second, "paused site", func() bool { return adFor(t, shopSlot, done, "", phone) == nil })
+		owner.call(200, "PUT", apiURL+"/api/sites/"+shopSite, settings("active", "chosen", 0))
+		eventually(t, 10*time.Second, "resumed site", func() bool { return adFor(t, shopSlot, done, "", phone) != nil })
+		// All but one bid is spent. Until late evening that is ahead of the day.
+		if _, err := db.Exec(ctx, `update daily_spend set spent_paise = 1500_00 - 500 where campaign_id = $1`, tea); err != nil {
+			t.Fatal(err)
+		}
+		even := teaAd(0, 0, "")
+		even["pacing"] = "even"
+		mira.call(200, "PUT", apiURL+"/api/campaigns/"+tea, even)
+		if now := time.Now().In(time.FixedZone("IST", 19800)); now.Hour()*60+now.Minute() < 21*60+30 {
+			eventually(t, 10*time.Second, "ad ahead of its pace", func() bool { return adFor(t, shopSlot, done, "", phone) == nil })
+		}
+		mira.call(200, "PUT", apiURL+"/api/campaigns/"+tea, teaAd(0, 0, ""))
+		eventually(t, 10*time.Second, "ad that spends as fast as it can", func() bool { return adFor(t, shopSlot, done, "", phone) != nil })
+	})
+
+	t.Run("floods are refused", func(t *testing.T) {
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		seen := map[int]int{}
+		for range 400 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				status, _, _ := get(t, adsURL+"/v1/ad?slot="+slot+"&url="+url.QueryEscape(page), "198.51.100.99", phone)
+				mu.Lock()
+				seen[status]++
+				mu.Unlock()
+			}()
+		}
+		wg.Wait()
+		if seen[429] == 0 || seen[200]+seen[204] < 200 {
+			t.Fatal(seen)
+		}
+	})
+
+	t.Run("live keys refuse demo settings", func(t *testing.T) {
+		cmd := exec.Command(filepath.Join(bin, "api"))
+		cmd.Env = append(append(os.Environ(), apiEnv...), "RAZORPAY_KEY_ID=rzp_live_x", "LISTEN_ADDR=127.0.0.1:0")
+		out, err := cmd.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "https://") || !strings.Contains(string(out), "RAZORPAY_BASE_URL") {
+			t.Fatalf("%v %s", err, out)
+		}
+	})
+
+	t.Run("lost payment is found", func(t *testing.T) {
+		eventually(t, 45*time.Second, "reconciliation", func() bool { return lost.balance() == 700_00 })
+	})
+
+	t.Run("metrics", func(t *testing.T) {
+		for address, want := range map[string]string{
+			"http://127.0.0.1:19100/metrics": "api_wallets_not_matching_ledger 0",
+			"http://127.0.0.1:19101/metrics": `adserver_clicks_total{verdict="billed"}`,
+		} {
+			if _, _, b := get(t, address, "", phone); !strings.Contains(string(b), want) {
+				t.Errorf("%s has no %s", address, want)
+			}
+		}
+		if status, _, _ := get(t, apiURL+"/metrics", "", phone); status != 404 {
+			t.Errorf("metrics are public: %d", status)
+		}
+	})
+
+	t.Run("ledger adds up", func(t *testing.T) {
+		var wrong int
+		if err := db.QueryRow(ctx, `select count(*) from advertisers a where balance_paise <>
+			(select coalesce(sum(amount_paise), 0) from ledger where advertiser_id = a.id)`).Scan(&wrong); err != nil || wrong != 0 {
+			t.Fatalf("%d wallets differ from the ledger (%v)", wrong, err)
+		}
+	})
+}

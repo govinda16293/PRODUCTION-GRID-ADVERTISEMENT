@@ -1,0 +1,209 @@
+# Hoarding: an ad platform for payment success pages
+
+After a shopper pays, the shop's payment success page shows one ad. The brand
+pays only for a click, and the shop earns a share of it. Hoarding is the whole
+system behind that: the brand's dashboard, the shop's page, the ad server, the
+wallet and the click prediction.
+
+It is an independent project made to show Razorpay. It is not made by or linked
+to Razorpay. "Hoarding" is a placeholder name, and all the shops, ads and sales in
+the demo are made up.
+
+Project by [govinda16293](https://github.com/govinda16293).
+
+**What makes it different:** it can tell a brand how many sales the ad *caused*, not
+only how many clicks it got. See [lift tests](#rewards-limits-and-lift-tests).
+
+- [What it does](#what-it-does)
+- [Compared with Razorpay Engage](#compared-with-razorpay-engage)
+- [How it works](#how-it-works)
+- [Run the demo](#run-the-demo)
+- [Going live](#going-live)
+- [Not built](#not-built)
+- [Tests](#tests)
+
+## What it does
+
+**For brands**
+
+- Add money through Razorpay Checkout, with GST receipts, refund vouchers and monthly invoices.
+- Create an ad, choose pages by regex, and set a bid and a daily budget.
+- Offer a reward code, limit how often one shopper sees the ad, and spread the budget over the day.
+- Hold the ad back from some shoppers and see whether it brought extra sales.
+
+**For shops**
+
+- Join without help by proving the domain through DNS.
+- Allow or block each brand, block ads by regex, and set a smallest order value.
+- See what every order showed and earned, and stop ads at any time.
+
+**For the team that runs it**
+
+- Ads are reviewed by regex as soon as they are saved, in English and Hindi. Doubtful ones wait for a person.
+- New review rules can be tried on running ads first, and need no release.
+- A ledger row for every paisa, alerts, and daily backups that are restored and checked.
+
+## Compared with Razorpay Engage
+
+Razorpay's product here is [Engage Ad Max](https://razorpay.com/engage/ad-max/faq-merchants/),
+which shows brand ads on merchants' payment success pages. When we read its public
+FAQ on 30 December 2026, the copy we got showed the questions without the answers,
+so its features could not be compared one by one.
+
+The table uses Razorpay's engineering article on
+[its ad network](https://engineering.razorpay.com/inside-razorpays-ad-network-from-offline-campaigns-to-real-time-ad-serving-ad64dcb8599c)
+from November 2026 instead. That article does not name Ad Max, and the real network
+may do more than it says.
+
+| | Razorpay's article | Hoarding | Ahead |
+| --- | --- | --- | --- |
+| Extra sales caused by an ad | Records views, clicks and redirects. Holding ads back to compare is not mentioned | Compares buyers who got the ad with shoppers it was held back from, with a 95% range | Hoarding |
+| Choosing the ad | Business priority and randomisation. Click performance is on the roadmap | Bid × predicted click rate. New ads share 5% of requests | Hoarding |
+| Joining | Set up by Razorpay's team. Self-serve is on the roadmap | Brands and shops join by themselves | Hoarding |
+| Price | No bidding, by choice. How prices are set is not said | Second-price auction: the winner pays just enough to beat the next brand | Different choice |
+| Ad review | Every campaign is reviewed. How is not said | Regex rules decide at once, and a person checks doubtful ads | Can't tell |
+| Brand blocking | Shops can block advertisers and categories | Shops can allow or block brands, and block words by regex. No categories | About even |
+| Rewards, daily limits, budget pacing | Yes | Yes | About even |
+| Speed | Over 4,000 requests a second in production, tested to 12,000 | 9,131 a second in a test on one 4-core machine | Can't compare: different machines and tests |
+| Targeting by payment data | Yes, through audience segments | No | Razorpay |
+| Real traffic | Live with several publishers | None yet | Razorpay |
+
+**In short:** Hoarding goes further in proving extra sales, ranking by click
+performance and letting everyone join by themselves. Razorpay goes further in payment
+data and in being proven with real shoppers. The two fit together: lift tests need the
+same shopper to be recognised in two shops, and a payment company already sees both
+payments.
+
+## How it works
+
+1. The payment success page loads one script, which asks the ad server for an ad.
+2. The ad server checks every campaign's regex patterns in one pass, then the shop's rules, the shopper's daily limit and the budget.
+3. The remaining ads meet in an auction. The answer carries a signed ticket with the price, so nobody can change it.
+4. The view is counted once half the ad is on screen.
+5. A click charges the brand once, credits the shop, shows the reward code if there is one, and opens the brand's page.
+6. Once a day, Python learns from past views which ads get clicked, and the ad server picks up the new model.
+
+| Part | Language | What it does |
+| --- | --- | --- |
+| `api/` | Go | Accounts, wallet, Razorpay, campaigns, reports, dashboard |
+| `adserver/` | Rust | Picks the ad, counts views, charges for clicks |
+| `ml/` | Python | Trains the click prediction model. Never runs while an ad is served |
+| `ops/` | Config | HTTPS, alerts and database backups |
+| `showcase/` | JavaScript | One-page demo that runs in a browser without the servers |
+| `contracts/` | JSON | Cases that two languages both test, so they stay in agreement |
+
+## Run the demo
+
+You need Docker. This uses a pretend Razorpay and a mail catcher, so no account
+is needed, no money moves and no real email is sent.
+
+```sh
+cp .env.example .env
+docker compose --profile demo up --build
+```
+
+The first start adds six made-up advertisers, four shops and two weeks of clicks
+(`api/cmd/demoseed`). It runs only with the pretend Razorpay.
+
+1. Open http://localhost:8080 and sign in as `chai@example.com` with `demo password` to see ads and lift results, or as `dukaan@example.com` for the shops. The other advertisers are `khel`, `safar`, `pustak`, `gully` and `mitti`. Or create your own: the email with the confirmation link is at http://localhost:8025.
+2. Add money and create a campaign.
+3. Open http://localhost:8080/admin.html with the `ADMIN_TOKEN` from `.env` and add a website. Use the domain `localhost` for a page you serve yourself, and paste the HTML it gives you into that page.
+
+## The one-page demo
+
+`node showcase/build.js` writes `showcase/dist/index.html`, a single file to open or
+send. It holds browser copies of the review, matching and auction rules;
+`node showcase/check.js` compares the review rules with the Go code and the auction
+and prediction with the Rust test cases. Its data comes from
+`demoseed`, through `showcase/export.sh`.
+
+## Rewards, limits and lift tests
+
+- **Which ad wins.** Bid × predicted click rate. Campaigns seen fewer than 500 times get 5% of requests between them at the floor price, so a new ad is not starved. `EXPLORE_PERCENT` on the ad server changes that.
+- **Rewards.** An ad can promise a reward. The code never travels with the ad: it appears after a recorded click, from one shared code or a list where each code goes to one shopper.
+- **Daily limit.** One shopper sees a campaign 3 times a day unless the advertiser sets another number. Copies of the ad server learn of each other's views within about two seconds, so the limit can be passed by a view or two in that time.
+- **Even pacing.** A campaign spends no faster than the day passes, plus a tenth of its budget. Advertisers can turn it off.
+- **Lift tests.** An advertiser can hold an ad back from a share of shoppers. Both groups are written down when the ad wins the auction. The advertiser's server sends its sales to `POST /api/conversions`, and the results compare buyers in the two groups over seven days, with a 95% range. With fewer than 10 buyers in a group it says that it is too early.
+- **Shopper ids.** Limits work best, and lift tests only, when the website and the advertiser send the SHA-256 of the shopper's phone number. The platform keeps only a keyed hash of that, made with `SHOPPER_SECRET`, and deletes lift and sales records after 180 days. Such ids are still personal data, so check consent under India's DPDP Act before using them.
+
+## Websites run by their owners
+
+Any account can add a website at `/sites.html`. The owner proves the domain with a
+DNS TXT record, then chooses brands, blocks ads by regex, sets a smallest order
+value, stops ads at any time, and sees what each order showed and earned.
+
+## Where regex is used
+
+- **Page targeting.** Advertisers write patterns for pages to show on or avoid. Go checks them on save and Rust runs them on each request (`adserver/src/targeting.rs`).
+- **Ad review.** Patterns refuse claims such as "guaranteed returns" or "पैसा डबल", and hold phone numbers or shortened links for a person (`api/internal/policy/policy.go`). Styled letters, invisible characters and spellings such as "gu@r4nteed" are undone first. Admins add their own rules on the admin page, try them on running ads first, and need no new release. They cannot catch everything, so look at ads yourself too.
+- **Website owners' wishes.** Each website can have patterns for ads it does not want.
+- **Speed.** All campaigns' patterns are checked in one pass over the page address, 256 at a time.
+- **Bots and devices.** Patterns on the browser's user agent (`adserver/src/targeting.rs`).
+- **Input checks.** Emails, domains, GST numbers and Razorpay ids, in Go and in the database.
+
+Both regex engines run in linear time, so an advertiser's pattern cannot hang the servers.
+
+## How the money works
+
+- Amounts are whole paise. Wallets change only through the database functions in `api/internal/store/`, and each change has a ledger row. Balances are compared with the ledger every minute.
+- A top-up is credited once, whether the browser, a webhook, a repeated webhook or the background check reports it first. The background check asks Razorpay about unconfirmed orders for about a day and a half.
+- A refund made in the Razorpay dashboard is taken out of the wallet.
+- A click is charged only if the ad was seen, the visitor is not a bot and has not had a paid click on that campaign in the last hour, and both wallet and daily budget cover it. Days follow Indian time.
+- The website owner gets a share of each paid click, 70% unless you set another. Send the money from your bank, then record the transfer on the admin page.
+- The winner of an auction pays just enough to beat the next advertiser, never more than its bid.
+
+## GST
+
+Fill in the three `SELLER_` settings once the business has a GST number. Then 18%
+is added on top of each top-up, split into CGST and SGST or charged as IGST by
+state. Every top-up gets a receipt voucher, every refund a refund voucher, and
+each finished month with clicks one tax invoice, all with unbroken numbers.
+
+Have a chartered accountant check these before you charge real customers. Ask
+about signatures on documents, refunds of money that was already spent, e-invoicing,
+and TDS and GST on payouts to website owners. Set GST up before the first real
+top-up: money added earlier carried no tax, but clicks paid from it would be invoiced.
+
+## Going live
+
+You need a server with Docker, two domain names pointing to it (one for the
+dashboard, one for ads), a Razorpay account and an SMTP mail account.
+
+1. In the Razorpay dashboard, turn on automatic capture and create API keys. Do everything below with test keys (`rzp_test_`) first.
+2. Add a webhook to `https://DASHBOARD-DOMAIN/api/razorpay/webhook` for `payment.captured`, `order.paid` and `refund.processed`, with a random secret.
+3. In `.env`, set the three `RAZORPAY_` keys, both `https://` addresses, the mail settings, the `SELLER_` settings if you have a GST number, and the last three lines. Delete `RAZORPAY_BASE_URL`, `RAZORPAY_CHECKOUT_JS` and `SMTP_INSECURE`. Never put `.env` in git.
+4. Set new random values for `POSTGRES_PASSWORD`, `ADMIN_TOKEN`, `TOKEN_SECRET` and `SHOPPER_SECRET`, each from `openssl rand -hex 32`.
+5. `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`
+6. Add money, refund it from the Razorpay dashboard, and check that the wallet follows both times.
+7. Switch to live keys. The API refuses to start with live keys while any demo setting is left.
+
+## Running it
+
+- **Backups.** Every day a copy is saved in `backups/`, restored into a scratch database and checked against the ledger. Copies older than 14 days go. They stay on the same server, so also copy the folder somewhere else every day. Restore with `pg_restore --clean --if-exists -d ads FILE`.
+- **Alerts.** Prometheus checks `ops/alerts.yml`. Open it with `ssh -L 9090:localhost:9090 SERVER`. It does not message anyone until you connect an Alertmanager.
+- **Logs.** `docker compose logs api adserver`, in JSON.
+- **Admin.** Everyone who works on it shares one token. Changes are kept in the `audit_log` table with time and address.
+- **Speed.** With 1,000 campaigns, each with three regex patterns, one ad server answered about 9,100 ad requests a second, 99% within 9 ms, on a 4-core test machine that also ran the database and the load generator.
+- **More copies.** The API and ad server can run in several copies. Their rate limits count per copy.
+
+## Click prediction
+
+The `train` service learns once a day from the last 30 days. It needs 2,000 views
+and 50 clicks, and saves a model only if it beats the average click rate on newer
+data it has not seen. The ad server picks up a new model within seconds. Until
+then every ad is treated as equally likely to be clicked.
+
+## Not built
+
+Sending payouts automatically, separate admin accounts, targeting by what a
+shopper bought before, and fraud detection beyond the click rules above.
+
+## Tests
+
+```sh
+(cd adserver && cargo test && cargo build --release)
+(cd api && go test ./...)
+(cd ml && pip install -r requirements.txt && python -m unittest)
+# Needs an empty throwaway Postgres database:
+(cd api && DATABASE_URL=... ADSERVER_BIN=$PWD/../adserver/target/release/adserver go test -count=1 -tags e2e ./tests)
+```

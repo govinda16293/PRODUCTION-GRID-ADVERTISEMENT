@@ -1,0 +1,48 @@
+# Production on one server:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+services:
+  api:
+    environment:
+      TRUST_PROXY: "true"
+    ports: !reset []
+
+  adserver:
+    environment:
+      TRUST_PROXY: "true"
+    ports: !reset []
+
+  # Gets and renews HTTPS certificates by itself.
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      DASHBOARD_DOMAIN: ${DASHBOARD_DOMAIN:?set it in .env}
+      ADSERVER_DOMAIN: ${ADSERVER_DOMAIN:?set it in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set it in .env}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes: ["./ops/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+    depends_on: [api, adserver]
+
+  # Open it through SSH: ssh -L 9090:localhost:9090 your-server
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    volumes: ["./ops/prometheus.yml:/etc/prometheus/prometheus.yml:ro", "./ops/alerts.yml:/etc/prometheus/alerts.yml:ro", "prometheus:/prometheus"]
+    ports: ["127.0.0.1:9090:9090"]
+
+  backup:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: ads
+      PGDATABASE: ads
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes: ["./ops/backup.sh:/backup.sh:ro", "./backups:/backups"]
+    entrypoint: ["bash", "/backup.sh"]
+    depends_on:
+      db: { condition: service_healthy }
+
+volumes:
+  caddy:
+  prometheus:

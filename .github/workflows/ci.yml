@@ -1,0 +1,31 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: test }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -h 127.0.0.1" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: api/go.mod, cache-dependency-path: api/go.sum }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: cargo test --locked && cargo build --release --locked
+        working-directory: adserver
+      - run: go vet ./... && go test ./...
+        working-directory: api
+      - run: node showcase/check.js
+      - run: pip install -r requirements.txt && python -m unittest
+        working-directory: ml
+      - run: go test -count=1 -tags e2e ./tests
+        working-directory: api
+        env:
+          DATABASE_URL: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
+          ADSERVER_BIN: ${{ github.workspace }}/adserver/target/release/adserver

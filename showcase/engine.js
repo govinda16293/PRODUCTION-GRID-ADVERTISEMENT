@@ -1,0 +1,88 @@
+// Browser copies of the platform's rules, so the demo needs no server. The real
+// ones are api/internal/policy (Go), adserver/src/auction.rs and ctr.rs (Rust).
+// check.js compares this file with them.
+
+const COPY_RULES = [
+  [/\b(?:guaranteed|assured|risk[\s-]*free)\s+(?:\w+\s+)?(?:returns?|profits?|income)\b/i, "rejected", "Promises guaranteed returns"],
+  [/\b(?:double\s+your\s+money|pais[ae]\s+double)\b/i, "rejected", "Promises to double money"],
+  [/\b(?:satta|matka|casino|betting)\b/i, "rejected", "Advertises gambling"],
+  [/\b(?:miracle|100\s*%)\s+cure\b/i, "rejected", "Makes a medical cure claim"],
+  [/पैस[ाे]\s*(?:डबल|दोगुन[ाे])/, "rejected", "Promises to double money"],
+  [/(?:गारंटीड|गारंटी|पक्का)\s*(?:रिटर्न|मुनाफ़?ा|कमाई)/, "rejected", "Promises guaranteed returns"],
+  [/सट्टा|मटका|जुआ/, "rejected", "Advertises gambling"],
+  [/(?:^|\D)(?:\+?91[\s-]?|0)?[6-9]\d{4}[\s-]?\d{5}(?:\D|$)/, "pending", "Contains a phone number"],
+  [/[!?]{2,}/, "pending", "Repeats punctuation"],
+  [/\b[A-Z]{4,}(?:\s+[A-Z]{3,}){2,}\b/, "pending", "Mostly written in capitals"],
+];
+const LANDING_RULES = [
+  [/^https:\/\/(?:www\.)?(?:bit\.ly|tinyurl\.com|t\.co|goo\.gl|cutt\.ly|is\.gd)(?:\/|$)/i, "pending", "Landing page is a shortened link"],
+  [/^https:\/\/(?:\d{1,3}\.){3}\d{1,3}(?:[:/]|$)/, "pending", "Landing page is a bare IP address"],
+];
+
+const plain = (s) => s.normalize("NFKC").replace(/\p{Cf}/gu, "").normalize("NFC");
+const LETTERS = { "@": "a", $: "s", 0: "o", 1: "i", 3: "e", 4: "a" };
+const unmask = (s) => s.replace(/[A-Za-z@$][A-Za-z0-9@$]*[@$0134][A-Za-z0-9@$]*[A-Za-z]/g, (w) => w.replace(/[@$0134]/g, (c) => LETTERS[c]));
+
+function review(title, body, landing) {
+  const text = plain(`${title}\n${body}`);
+  const copies = [text, unmask(text)];
+  const hits = [];
+  let status = "approved";
+  const apply = ([re, result, note], texts) => {
+    if (!texts.some((t) => re.test(t))) return;
+    hits.push({ note, result, pattern: re.source });
+    if (result === "rejected" || status === "approved") status = result;
+  };
+  COPY_RULES.forEach((r) => apply(r, copies));
+  LANDING_RULES.forEach((r) => apply(r, [landing]));
+  return { status, hits };
+}
+
+function predict(model, campaign, slot, device, hour) {
+  const w = (k) => model.weights[k] ?? 0;
+  const z = model.intercept + w(`campaign=${campaign}`) + w(`slot=${slot}`) + w(`device=${device}`) + w(`hour=${hour}`);
+  return Math.min(0.5, Math.max(0.0005, 1 / (1 + Math.exp(-z))));
+}
+
+// The winner pays the least that still beats the best ad of another shop.
+function auction(bids, floor) {
+  const able = bids.filter((b) => b.bid >= floor);
+  if (!able.length) return null;
+  const score = (b) => b.bid * b.ctr;
+  const winner = able.reduce((a, b) => (score(b) >= score(a) ? b : a));
+  const second = Math.max(0, ...able.filter((b) => b.shop !== winner.shop).map(score));
+  return { winner, price: Math.min(winner.bid, Math.max(floor, Math.ceil(second / winner.ctr))) };
+}
+
+const find = (patterns, text) => patterns.find((p) => new RegExp(p, "i").test(text));
+
+// Sorts every ad into bidders and those left out, with the reason.
+// `site.refused` holds shops that the owner blocked, `seen` the views today by shop.
+function choose(adverts, site, page, device, hour, model, { seen = {}, floor = 100 } = {}) {
+  const bids = [], out = [];
+  for (const ad of adverts) {
+    const excluded = find(ad.exclude, page);
+    const blocked = find(site.block, `${ad.title}\n${ad.body}\n${ad.reward}`);
+    if (site.refused?.includes(ad.shop)) out.push({ ...ad, why: `${site.name} blocks this brand`, refused: true });
+    else if (ad.cap && (seen[ad.shop] ?? 0) >= ad.cap) out.push({ ...ad, why: `this shopper has seen it ${ad.cap} times today` });
+    else if (blocked) out.push({ ...ad, why: `${site.name} blocks ads with`, pattern: blocked });
+    else if (excluded) out.push({ ...ad, why: "this advertiser avoids pages with", pattern: excluded });
+    else if (ad.include.length && !find(ad.include, page)) out.push({ ...ad, why: "this advertiser wants only pages with", pattern: ad.include.join("  or  ") });
+    else bids.push({ ...ad, ctr: predict(model, ad.id, site.slot, device, hour) });
+  }
+  bids.sort((a, b) => b.bid * b.ctr - a.bid * a.ctr);
+  return { bids, out, result: auction(bids, floor) };
+}
+
+// Extra buyers for every 100 shoppers, and the range that likely holds the true
+// value. The same sum as lift.work in api/internal/web/lift.go.
+function lift({ shown, shownBought, held, heldBought, spent }) {
+  const p = shownBought / shown, q = heldBought / held;
+  const se = Math.sqrt((p * (1 - p)) / shown + (q * (1 - q)) / held);
+  const [extra, low, high] = [p - q, p - q - 1.96 * se, p - q + 1.96 * se].map((x) => 100 * x);
+  const early = Math.min(shownBought, heldBought, shown - shownBought, held - heldBought) < 10;
+  const verdict = early ? "too_early" : low > 0 ? "more" : high < 0 ? "fewer" : "no_difference_seen";
+  return { p, q, extra, low, high, verdict, cost: spent / ((p - q) * shown) };
+}
+
+if (typeof module !== "undefined") module.exports = { review, predict, auction, choose, lift };

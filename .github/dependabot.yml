@@ -1,0 +1,7 @@
+version: 2
+updates:
+  - { package-ecosystem: gomod, directory: /api, schedule: { interval: weekly } }
+  - { package-ecosystem: cargo, directory: /adserver, schedule: { interval: weekly } }
+  - { package-ecosystem: pip, directory: /ml, schedule: { interval: weekly } }
+  - { package-ecosystem: docker, directories: [/api, /adserver, /ml], schedule: { interval: weekly } }
+  - { package-ecosystem: github-actions, directory: /, schedule: { interval: weekly } }

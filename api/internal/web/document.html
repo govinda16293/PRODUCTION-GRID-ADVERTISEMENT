@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} {{.Number}}</title>
+<link rel="stylesheet" href="/fonts.css">
+<style>
+body { font: 400 16px/1.5 Mukta, system-ui, sans-serif; color: #16204d; max-width: 760px; margin: 40px auto; padding: 0 24px; }
+h1 { font-family: "Baloo 2", sans-serif; margin: 0 0 4px; }
+.parties { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin: 28px 0; }
+.parties p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+table { width: 100%; border-collapse: collapse; }
+td, th { text-align: left; padding: 8px 0; border-bottom: 1px solid #c9d2e0; }
+td:last-child, th:last-child { text-align: right; }
+.total td { font-weight: 600; }
+small { color: #55608a; display: block; margin-top: 24px; }
+@media print { body { margin: 0 auto; } }
+</style>
+</head>
+<body>
+<h1>{{.Title}}</h1>
+<p>Number {{.Number}}<br>Date {{date .IssuedAt}}</p>
+<div class="parties">
+  <p><strong>From</strong>
+{{.Seller.Name}}
+{{.Seller.Address}}
+{{.Seller.State}} ({{.Seller.StateCode}})
+GSTIN {{.Seller.GSTIN}}</p>
+  <p><strong>To</strong>
+{{.Buyer.Name}}
+{{.Buyer.Address}}
+{{.Buyer.State}} ({{.Buyer.StateCode}})
+{{if .Buyer.GSTIN}}GSTIN {{.Buyer.GSTIN}}{{else}}Not registered for GST{{end}}</p>
+</div>
+<table>
+  <tr><th>Description</th><th>Amount</th></tr>
+  <tr><td>{{.About}}<br>SAC {{.SAC}}</td><td>{{rupees .Taxable}}</td></tr>
+  {{if or .CGST .SGST}}<tr><td>CGST at 9%</td><td>{{rupees .CGST}}</td></tr>
+  <tr><td>SGST or UTGST at 9%</td><td>{{rupees .SGST}}</td></tr>{{end}}
+  {{if .IGST}}<tr><td>IGST at 18%</td><td>{{rupees .IGST}}</td></tr>{{end}}
+  <tr class="total"><td>Total</td><td>{{rupees .Total}}</td></tr>
+</table>
+<p>Place of supply: {{.Buyer.State}} ({{.Buyer.StateCode}}). Tax is not payable on reverse charge.</p>
+{{if eq .Kind "tax_invoice"}}<p>Already paid from your wallet. Nothing is due.</p>{{end}}
+<small>Made by computer.</small>
+</body>
+</html>

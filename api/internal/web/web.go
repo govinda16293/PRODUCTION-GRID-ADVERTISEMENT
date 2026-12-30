@@ -122,6 +122,7 @@ func (a *App) Handler() http.Handler {
 	admin("GET /api/admin/rules", a.listRules)
 	admin("POST /api/admin/rules", a.addRule)
 	admin("DELETE /api/admin/rules/{id}", a.deleteRule)
+	admin("POST /api/admin/shoppers/forget", a.forgetShopper)
 	admin("GET /api/admin/reviews", a.pendingReviews)
 	admin("POST /api/admin/campaigns/{id}/review", a.reviewCampaign)
 

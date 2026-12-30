@@ -20,7 +20,7 @@ ads.forEach((ad, i) => {
   const mine = review(...ad);
   assert.deepEqual([mine.status, mine.hits.map((h) => h.note)], [go[i].status, go[i].notes], ad.join(" | "));
 });
-for (const c of ctr.cases) assert.ok(Math.abs(predict(ctr.model, c.campaign, c.slot, c.device, c.hour) - c.ctr) < 1e-9);
+for (const c of ctr.cases) assert.ok(Math.abs(predict(ctr.model, c.campaign, c.slot, c.device, c.hour, c) - c.ctr) < 1e-9);
 // The same cases as the tests in adserver/src/auction.rs.
 const run = (...bids) => { const r = auction(bids.map(([shop, bid, rate]) => ({ shop, bid, ctr: rate })), 100); return r && [r.winner.bid, r.price]; };
 assert.deepEqual(run(["a", 1000, 0.01], ["b", 500, 0.04]), [500, 250]);

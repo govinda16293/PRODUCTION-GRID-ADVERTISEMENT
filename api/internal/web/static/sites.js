@@ -83,7 +83,7 @@ async function show(s) {
   const orders = el("details", {}, el("summary", { textContent: "Which ad did an order show?" }), el("div", { className: "stack" }, lookUp, found));
   orders.ontoggle = () => { if (orders.open && !found.firstChild) act(find, load); };
 
-  const code = s.html.replace("></div>", `\n  data-ad-order="ORDER_NUMBER" data-ad-amount="ORDER_VALUE_IN_RUPEES"\n  data-ad-shopper="SHA256_OF_PHONE_NUMBER"></div>`);
+  const code = s.html.replace("></div>", `\n  data-ad-order="ORDER_NUMBER" data-ad-amount="ORDER_VALUE_IN_RUPEES"\n  data-ad-shopper="SHA256_OF_PHONE_NUMBER"\n  data-ad-personal="1 IF THE SHOPPER AGREED, OTHERWISE 0"></div>`);
   const figure = (name, value) => el("div", {}, el("dt", { textContent: name }), el("dd", { textContent: value }));
   return el("section", { className: "site" },
     el("div", { className: "row" }, el("div", {}, el("h2", { textContent: s.name }), el("p", { textContent: s.status === "active" ? s.domain : `${s.domain}: ads are stopped` })), stop),

@@ -24,6 +24,7 @@ import (
 const (
 	password = "demo password"
 	days     = 14
+	people   = 4500 // shoppers who come back
 	floor    = 100
 	share    = 7000
 )
@@ -61,6 +62,17 @@ var websites = []*website{
 	{name: "Phone Wala", domain: "phone-wala.example", cat: "mobile", block: []string{`phones?|mobiles?`}, perDay: 510},
 	{name: "Harit Plants", domain: "harit-plants.example", cat: "garden", perDay: 240},
 	{name: "Rasoi Steel", domain: "rasoi-steel.example", cat: "kitchen", block: []string{`warranty`}, perDay: 300},
+}
+
+// Made-up kinds of shopper: how often they order from each shop, and how much
+// more or less than others they click each brand's ads.
+type kind struct{ orders, likes map[string]float64 }
+
+var kinds = []kind{
+	{map[string]float64{"mobile": 1, "fashion": 0.35, "garden": 0.1, "kitchen": 0.1}, map[string]float64{"khel": 2.6, "gully": 2, "chai": 0.5, "mitti": 0.3, "pustak": 0.5, "safar": 0.6}},
+	{map[string]float64{"mobile": 0.15, "fashion": 0.3, "garden": 1, "kitchen": 1}, map[string]float64{"khel": 0.3, "gully": 0.4, "chai": 1.5, "mitti": 2.6, "pustak": 0.6, "safar": 0.4}},
+	{map[string]float64{"mobile": 0.5, "fashion": 0.2, "garden": 0.7, "kitchen": 0.2}, map[string]float64{"khel": 0.4, "gully": 0.4, "chai": 1, "mitti": 0.6, "pustak": 2.8, "safar": 0.5}},
+	{map[string]float64{"mobile": 0.5, "fashion": 1, "garden": 0.1, "kitchen": 0.2}, map[string]float64{"khel": 0.5, "gully": 1.6, "chai": 0.6, "mitti": 0.5, "pustak": 0.5, "safar": 3}},
 }
 
 func id(kind, name string) uuid.UUID { return uuid.NewSHA1(uuid.NameSpaceURL, []byte(kind+":"+name)) }
@@ -148,6 +160,8 @@ func list(s []string) []string { return append([]string{}, s...) }
 func views(b *pgx.Batch, first time.Time) error {
 	rng := rand.New(rand.NewPCG(7, 27))
 	orders := 0
+	type test struct{ who, advert int }
+	groups := map[test]bool{} // who is in a lift test, and whether the ad is held back
 	for day := range days {
 		spent := map[uuid.UUID]int64{}
 		for _, w := range websites {
@@ -166,13 +180,20 @@ func views(b *pgx.Batch, first time.Time) error {
 				}
 
 				orders++
-				shopper, order := fmt.Sprintf("sdemo%d", orders), fmt.Sprintf("DEMO-%05d", orders)
+				who := rng.IntN(people)
+				for rng.Float64() > kinds[who%len(kinds)].orders[w.cat] {
+					who = rng.IntN(people)
+				}
+				// Four in five agreed to recommendations.
+				likes, agreed := kinds[who%len(kinds)].likes, who/len(kinds)%5 != 0
+				shopper, order := fmt.Sprintf("sdemo%d", who), fmt.Sprintf("DEMO-%05d", orders)
 				var held *advert // the campaign that would have won, had it not stepped aside
 
 			again:
 				var best *advert
+				place := 0
 				var top, second float64
-				for _, a := range adverts {
+				for n, a := range adverts {
 					in, err := policy.Compile(a.include)
 					if err != nil {
 						return err
@@ -187,7 +208,7 @@ func views(b *pgx.Batch, first time.Time) error {
 					// Some noise, as if the click model were still learning.
 					score := float64(a.bid*a.quality) * (0.6 + 0.8*rng.Float64())
 					if score > top {
-						best, top, second = a, score, top
+						best, place, top, second = a, n, score, top
 					} else {
 						second = max(second, score)
 					}
@@ -196,12 +217,17 @@ func views(b *pgx.Batch, first time.Time) error {
 					continue
 				}
 				if best.holdout > 0 && held == nil {
-					back, rate := rng.IntN(100) < best.holdout, best.buys
+					back, known := groups[test{who, place}]
+					if !known {
+						back = rng.IntN(100) < best.holdout
+						groups[test{who, place}] = back
+						b.Queue(`insert into lift_people values ($1, $2, $3, $4)`, best.id, shopper, back, at)
+					}
+					rate := best.buys
 					if back {
 						rate = best.buysAnyway
 					}
-					b.Queue(`insert into lift_people values ($1, $2, $3, $4)`, best.id, shopper, back, at)
-					if rng.Int64N(10000) < rate {
+					if !known && rng.Int64N(10000) < rate {
 						b.Queue(`insert into conversions values ($1, $2, $3, $4, least($5, now()))`, best.owner, "SALE-"+order, shopper,
 							9900+100*rng.Int64N(900), at.Add(time.Duration(1+rng.IntN(600))*time.Minute))
 					}
@@ -220,8 +246,8 @@ func views(b *pgx.Batch, first time.Time) error {
 					return err
 				}
 				visitor := fmt.Sprintf("demo%d", rng.IntN(1_000_000))
-				b.Queue(`insert into impressions values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, view, best.id, w.slot, price, visitor, device, hour, at, shopper, order)
-				if rng.Float64() > float64(best.quality)/10000*boost {
+				b.Queue(`insert into impressions values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`, view, best.id, w.slot, price, visitor, device, hour, at, shopper, order, agreed)
+				if rng.Float64() > float64(best.quality)/10000*boost*likes[best.email] {
 					continue
 				}
 				if rng.IntN(12) == 0 {

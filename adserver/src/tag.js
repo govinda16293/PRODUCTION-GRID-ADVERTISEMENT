@@ -1,6 +1,7 @@
 // Publishers add this script and one <div data-ad-slot="..."> per ad.
 // Optional: data-ad-shopper (SHA-256 of the phone number, such as +919876543210,
-// in hex), data-ad-order (the order number) and data-ad-amount (in rupees).
+// in hex), data-ad-order (the order number), data-ad-amount (in rupees) and
+// data-ad-personal="1", only if the shopper agreed to ads picked from their orders.
 (() => {
   const server = new URL(document.currentScript.src).origin;
 
@@ -24,7 +25,7 @@
     title.textContent = ad.title;
     title.style.display = "block";
     const label = document.createElement("small");
-    label.textContent = "Ad";
+    label.textContent = ad.personal ? "Ad, picked using your past orders" : "Ad";
     label.style.cssText = "display:block;color:#5a6484";
     text.append(title, document.createTextNode(ad.body));
     if (ad.reward) {
@@ -51,7 +52,7 @@
     for (const box of document.querySelectorAll("[data-ad-slot]:not([data-ad-done])")) {
       box.dataset.adDone = "";
       const query = new URLSearchParams({ slot: box.dataset.adSlot, url: location.href });
-      for (const key of ["shopper", "order", "amount"]) {
+      for (const key of ["shopper", "order", "amount", "personal"]) {
         const value = box.dataset[`ad${key[0].toUpperCase()}${key.slice(1)}`];
         if (value) query.set(key, value);
       }

@@ -12,11 +12,14 @@ the demo are made up.
 Project by [govinda16293](https://github.com/govinda16293).
 
 **What makes it different:** it can tell a brand how many sales the ad *caused*, not
-only how many clicks it got. See [lift tests](#rewards-limits-and-lift-tests).
+only how many clicks it got. See [lift tests](#rewards-limits-and-lift-tests). It also
+learns which ads suit each shopper from their past orders, if they agreed. See
+[recommendations](#recommendations).
 
 - [What it does](#what-it-does)
 - [Compared with Razorpay Engage](#compared-with-razorpay-engage)
 - [How it works](#how-it-works)
+- [Recommendations](#recommendations)
 - [Run the demo](#run-the-demo)
 - [Going live](#going-live)
 - [Not built](#not-built)
@@ -30,6 +33,7 @@ only how many clicks it got. See [lift tests](#rewards-limits-and-lift-tests).
 - Create an ad, choose pages by regex, and set a bid and a daily budget.
 - Offer a reward code, limit how often one shopper sees the ad, and spread the budget over the day.
 - Hold the ad back from some shoppers and see whether it brought extra sales.
+- Reach the shoppers most likely to want the ad, from [what they bought and clicked before](#recommendations).
 
 **For shops**
 
@@ -58,14 +62,14 @@ may do more than it says.
 | | Razorpay's article | Hoarding | Ahead |
 | --- | --- | --- | --- |
 | Extra sales caused by an ad | Records views, clicks and redirects. Holding ads back to compare is not mentioned | Compares buyers who got the ad with shoppers it was held back from, with a 95% range | Hoarding |
-| Choosing the ad | Business priority and randomisation. Click performance is on the roadmap | Bid × predicted click rate. New ads share 5% of requests | Hoarding |
+| Choosing the ad | Business priority and randomisation. Click performance is on the roadmap | Bid × predicted click rate, for each shopper who agreed and on average for the rest. New ads share 5% of requests | Hoarding |
 | Joining | Set up by Razorpay's team. Self-serve is on the roadmap | Brands and shops join by themselves | Hoarding |
 | Price | No bidding, by choice. How prices are set is not said | Second-price auction: the winner pays just enough to beat the next brand | Different choice |
 | Ad review | Every campaign is reviewed. How is not said | Regex rules decide at once, and a person checks doubtful ads | Can't tell |
 | Brand blocking | Shops can block advertisers and categories | Shops can allow or block brands, and block words by regex. No categories | About even |
 | Rewards, daily limits, budget pacing | Yes | Yes | About even |
-| Speed | Over 4,000 requests a second in production, tested to 12,000 | 9,131 a second in a test on one 4-core machine | Can't compare: different machines and tests |
-| Targeting by payment data | Yes, through audience segments | No | Razorpay |
+| Speed | Over 4,000 requests a second in production, tested to 12,000 | About 9,100 a second in a test on one 4-core machine, or 7,700 when every shopper has a history | Can't compare: different machines and tests |
+| Using payment data | Audience segments built from payment data | A model learns from past orders in shops that use Hoarding. So far those orders are made up | Razorpay: it has real payments |
 | Real traffic | Live with several publishers | None yet | Razorpay |
 
 **In short:** Hoarding goes further in proving extra sales, ranking by click
@@ -81,13 +85,13 @@ payments.
 3. The remaining ads meet in an auction. The answer carries a signed ticket with the price, so nobody can change it.
 4. The view is counted once half the ad is on screen.
 5. A click charges the brand once, credits the shop, shows the reward code if there is one, and opens the brand's page.
-6. Once a day, Python learns from past views which ads get clicked, and the ad server picks up the new model.
+6. Once a day, Python learns from past orders, views and clicks which ads suit whom, and the ad server picks up the new model.
 
 | Part | Language | What it does |
 | --- | --- | --- |
 | `api/` | Go | Accounts, wallet, Razorpay, campaigns, reports, dashboard |
 | `adserver/` | Rust | Picks the ad, counts views, charges for clicks |
-| `ml/` | Python | Trains the click prediction model. Never runs while an ad is served |
+| `ml/` | Python | Trains the click prediction and recommendation model. Never runs while an ad is served |
 | `ops/` | Config | HTTPS, alerts and database backups |
 | `showcase/` | JavaScript | One-page demo that runs in a browser without the servers |
 | `contracts/` | JSON | Cases that two languages both test, so they stay in agreement |
@@ -183,8 +187,45 @@ dashboard, one for ads), a Razorpay account and an SMTP mail account.
 - **Alerts.** Prometheus checks `ops/alerts.yml`. Open it with `ssh -L 9090:localhost:9090 SERVER`. It does not message anyone until you connect an Alertmanager.
 - **Logs.** `docker compose logs api adserver`, in JSON.
 - **Admin.** Everyone who works on it shares one token. Changes are kept in the `audit_log` table with time and address.
-- **Speed.** With 1,000 campaigns, each with three regex patterns, one ad server answered about 9,100 ad requests a second, 99% within 9 ms, on a 4-core test machine that also ran the database and the load generator.
+- **Speed.** With 1,000 campaigns, each with three regex patterns, one ad server answered about 9,100 ad requests a second, 99% within 9 ms, on a 4-core test machine that also ran the database and the load generator. When every shopper had a history to use, it was about 7,700 a second, 99% within 10 ms.
 - **More copies.** The API and ad server can run in several copies. Their rate limits count per copy.
+
+## Recommendations
+
+A shopper's past orders and clicks change which ad they get. The model learns
+patterns such as "people who ordered plants click candles more, and cricket bats
+less". It reads four things:
+
+- the shop they are ordering from now, which needs no shopper id
+- the shops they ordered from in the last 60 days, and how many times
+- the ads they clicked
+- the ads they saw and did not click
+
+These change the click chance of each ad, and the auction does the rest, so a
+better match wins more often but never skips the auction. A new view or click counts
+within about two seconds. The model itself is trained once a day.
+
+**Consent and deletion**
+
+- History is used and learned from only when the shop sends `data-ad-personal="1"`, which it may do only if the shopper agreed. Without it the shopper gets the same ad as everyone else.
+- An ad picked this way says "Ad, picked using your past orders".
+- Sales that brands report are never used, so no brand's customer list helps another brand.
+- A pattern is learned only from 20 or more different shoppers.
+- `POST /api/admin/shoppers/forget` with `{"shopper": "SHA-256 of the phone number"}` removes a shopper's id from views, lift tests, sales and rewards. Views and clicks stay without a name, because money moved on them. Database backups keep the id until they are deleted after 14 days.
+
+**Does it help?** Training compares the model with and without history on newer data
+it has not seen, and uses history only if it predicts better. In the made-up data the
+true tastes are known, so the ads it picks can be scored too:
+
+| Made-up data | Clicks | Worth to brands (bid × click) | Paid by brands |
+| --- | --- | --- | --- |
+| 23,000 views, as in the demo | +3% | +7% | −6% |
+| 92,000 views | +8% | +10% | +6% |
+
+With little data the shops can earn less: a better matched ad beats the next one more
+easily, and in a second-price auction it then pays less for each click. These numbers
+say nothing about real shoppers. Before relying on it, compare two groups of real
+shoppers, one with recommendations and one without. That comparison is not built.
 
 ## Click prediction
 
@@ -195,8 +236,9 @@ then every ad is treated as equally likely to be clicked.
 
 ## Not built
 
-Sending payouts automatically, separate admin accounts, targeting by what a
-shopper bought before, and fraud detection beyond the click rules above.
+Sending payouts automatically, separate admin accounts, a page where shoppers delete
+their own data, a live comparison of recommendations on and off, and fraud detection
+beyond the click rules above.
 
 ## Tests
 

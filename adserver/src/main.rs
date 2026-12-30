@@ -2,6 +2,7 @@
 
 mod auction;
 mod ctr;
+mod history;
 mod inventory;
 mod lift;
 mod limits;
@@ -108,6 +109,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     });
     let background = app.clone();
     tokio::spawn(async move { background.inventory.refresh_forever().await });
+    let background = app.clone();
+    tokio::spawn(async move { background.inventory.histories.follow_forever(&background.pool).await });
 
     let router = Router::new()
         .route("/v1/ad", get(serve))
@@ -146,6 +149,8 @@ struct AdQuery {
     order: Option<String>,
     /// The order's value in rupees.
     amount: Option<f64>,
+    /// "1" when the shopper agreed to ads picked from their past orders.
+    personal: Option<String>,
 }
 
 impl AdQuery {
@@ -172,6 +177,9 @@ struct Ad {
     /// What the shopper gets for clicking. The code itself is not in here.
     #[serde(skip_serializing_if = "Option::is_none")]
     reward: Option<String>,
+    /// True when the shopper's past orders or clicks counted in choosing this ad.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    personal: bool,
     click_url: String,
     impression_url: String,
 }
@@ -239,6 +247,12 @@ fn choose(app: &App, headers: &HeaderMap, peer: SocketAddr, q: &AdQuery) -> Opti
         Some(s) => app.inventory.seen.by(s, ist_day(issued)),
         None => app.inventory.seen.by(&app.visitor(headers, peer), ist_day(issued)),
     };
+    let agreed = shopper.is_some() && q.personal.as_deref() == Some("1");
+    let past = match &shopper {
+        Some(s) if agreed => app.inventory.histories.of(s, issued),
+        _ => Default::default(),
+    };
+    let ranker = model.as_ref().as_ref().map(|m| m.ranker(&slot_text, device, hour, &past));
     let hits = snapshot.book.matches(&page);
     let fits: Vec<_> = snapshot
         .campaigns
@@ -252,10 +266,7 @@ fn choose(app: &App, headers: &HeaderMap, peer: SocketAddr, q: &AdQuery) -> Opti
                 && !seen::capped(&seen, c.id, c.frequency_cap)
                 && c.targeting.fit(&hits)
         })
-        .map(|(c, _)| {
-            let features = ctr::Features { campaign: &c.id_text, slot: &slot_text, device, hour };
-            (c, model.as_ref().as_ref().map_or(ctr::DEFAULT_CTR, |m| m.predict(&features)))
-        })
+        .map(|(c, _)| (c, ranker.as_ref().map_or(ctr::DEFAULT_CTR, |r| r.guess(&c.id_text).ctr)))
         .collect();
     let impression = Uuid::new_v4();
     let roll = Uuid::new_v4().as_u128() >> 64;
@@ -281,6 +292,7 @@ fn choose(app: &App, headers: &HeaderMap, peer: SocketAddr, q: &AdQuery) -> Opti
         device: device.into(),
         hour,
         issued,
+        personal: agreed,
         shopper,
         order: q.order(),
     });
@@ -289,6 +301,7 @@ fn choose(app: &App, headers: &HeaderMap, peer: SocketAddr, q: &AdQuery) -> Opti
         body: c.body.clone(),
         image_url: c.image_url.clone(),
         reward: Some(c.reward.clone()).filter(|r| !r.is_empty()),
+        personal: ranker.is_some_and(|r| r.guess(&c.id_text).personal),
         click_url: format!("{}/v1/click?t={ticket}", app.public_url),
         impression_url: format!("{}/v1/impression?t={ticket}", app.public_url),
     })
@@ -337,9 +350,12 @@ async fn impression(
                 .get()
                 .await?
                 .execute(
-                    "insert into impressions (id, campaign_id, slot_id, price_paise, visitor_hash, device, hour_ist, shopper_hash, order_ref)
-                     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict (id) do nothing",
-                    &[&t.impression, &t.campaign, &t.slot, &t.price_paise, &visitor, &t.device, &i16::from(t.hour), &t.shopper, &t.order],
+                    "insert into impressions (id, campaign_id, slot_id, price_paise, visitor_hash, device, hour_ist, order_ref, shopper_hash, personal)
+                     select $1, $2, $3, $4, $5, $6, $7, $8, s, $10 and s is not null
+                     from (select case when not exists (select 1 from forgotten_shoppers
+                             where shopper_hash = $9 and forgotten_at >= to_timestamp($11::bigint)) then $9::text end s) who
+                     on conflict (id) do nothing",
+                    &[&t.impression, &t.campaign, &t.slot, &t.price_paise, &visitor, &t.device, &i16::from(t.hour), &t.order, &t.shopper, &t.personal, &t.issued],
                 )
                 .await?;
             let person = t.shopper.as_deref().unwrap_or(&visitor);

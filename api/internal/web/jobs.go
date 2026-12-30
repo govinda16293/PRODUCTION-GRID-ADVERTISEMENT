@@ -84,6 +84,7 @@ func (a *App) cleanUp(ctx context.Context) error {
 		`delete from site_claims where created_at < now() - interval '30 days'`,
 		`delete from lift_people where first_at < now() - interval '180 days'`,
 		`delete from conversions where created_at < now() - interval '180 days'`,
+		`delete from forgotten_shoppers where forgotten_at < now() - interval '1 day'`,
 		`delete from webhook_events where received_at < now() - interval '90 days'`,
 	} {
 		if _, err := a.db.Exec(ctx, sql); err != nil {

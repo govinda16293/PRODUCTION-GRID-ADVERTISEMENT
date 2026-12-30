@@ -1,6 +1,6 @@
 //! An in-memory copy of what can be served, refreshed every couple of seconds.
 
-use crate::{ctr::Model, seen::{OVERLAP_SECONDS, Seen}, targeting::{Book, Places, Targeting}};
+use crate::{ctr::Model, history::Histories, seen::{OVERLAP_SECONDS, Seen}, targeting::{Book, Places, Targeting}};
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
@@ -91,6 +91,7 @@ pub struct Inventory {
     model: RwLock<Arc<Option<Model>>>,
     refreshed: AtomicI64,
     pub seen: Seen,
+    pub histories: Histories,
 }
 
 impl Inventory {
@@ -102,6 +103,7 @@ impl Inventory {
             model: RwLock::new(Arc::new(None)),
             refreshed: AtomicI64::new(0),
             seen: Seen::default(),
+            histories: Histories::default(),
         }
     }
 
@@ -302,7 +304,7 @@ impl Inventory {
         *seen = Some(changed);
         match tokio::fs::read_to_string(&self.model_path).await.map_err(|e| e.to_string()).and_then(|s| Model::parse(&s)) {
             Ok(m) => {
-                tracing::info!("loaded click model with {} weights", m.weights.len());
+                tracing::info!("loaded click model with {} weights", m.size());
                 *self.model.write().unwrap() = Arc::new(Some(m));
             }
             Err(e) => tracing::error!("kept the previous click model: {e}"),

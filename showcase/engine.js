@@ -38,9 +38,12 @@ function review(title, body, landing) {
   return { status, hits };
 }
 
-function predict(model, campaign, slot, device, hour) {
+// `past` is what a shopper who agreed did before. See adserver/src/ctr.rs.
+function predict(model, campaign, slot, device, hour, { bought = {}, clicked = [], passed = [] } = {}) {
   const w = (k) => model.weights[k] ?? 0;
-  const z = model.intercept + w(`campaign=${campaign}`) + w(`slot=${slot}`) + w(`device=${device}`) + w(`hour=${hour}`);
+  const pairs = [[`here=${slot}`, 1], ...Object.entries(bought).map(([s, n]) => [`bought=${s}`, Math.log1p(n)]), ...clicked.map((c) => [`clicked=${c}`, 1])];
+  const z = model.intercept + w(`campaign=${campaign}`) + w(`slot=${slot}`) + w(`device=${device}`) + w(`hour=${hour}`)
+    + pairs.reduce((sum, [k, x]) => sum + x * w(`${k}>${campaign}`), 0) + (passed.includes(campaign) ? w(`passed=${campaign}`) : 0);
   return Math.min(0.5, Math.max(0.0005, 1 / (1 + Math.exp(-z))));
 }
 
@@ -58,7 +61,7 @@ const find = (patterns, text) => patterns.find((p) => new RegExp(p, "i").test(te
 
 // Sorts every ad into bidders and those left out, with the reason.
 // `site.refused` holds shops that the owner blocked, `seen` the views today by shop.
-function choose(adverts, site, page, device, hour, model, { seen = {}, floor = 100 } = {}) {
+function choose(adverts, site, page, device, hour, model, { seen = {}, past, floor = 100 } = {}) {
   const bids = [], out = [];
   for (const ad of adverts) {
     const excluded = find(ad.exclude, page);
@@ -68,7 +71,7 @@ function choose(adverts, site, page, device, hour, model, { seen = {}, floor = 1
     else if (blocked) out.push({ ...ad, why: `${site.name} blocks ads with`, pattern: blocked });
     else if (excluded) out.push({ ...ad, why: "this advertiser avoids pages with", pattern: excluded });
     else if (ad.include.length && !find(ad.include, page)) out.push({ ...ad, why: "this advertiser wants only pages with", pattern: ad.include.join("  or  ") });
-    else bids.push({ ...ad, ctr: predict(model, ad.id, site.slot, device, hour) });
+    else bids.push({ ...ad, ctr: predict(model, ad.id, site.slot, device, hour, past) });
   }
   bids.sort((a, b) => b.bid * b.ctr - a.bid * a.ctr);
   return { bids, out, result: auction(bids, floor) };

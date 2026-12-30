@@ -321,3 +321,28 @@ func (a *App) recordPayout(w http.ResponseWriter, r *http.Request) error {
 	}
 	return reply(w, http.StatusOK, map[string]bool{"ok": true})
 }
+
+// forgetShopper is for a shopper who asks for their data to be deleted, or who
+// no longer agrees to recommendations. The audit log does not say who it was.
+func (a *App) forgetShopper(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Shopper string `json:"shopper"`
+	}
+	if err := read(r, &in); err != nil {
+		return err
+	}
+	if !shopperPattern.MatchString(in.Shopper) {
+		return bad("Send shopper: the SHA-256 of the phone number, such as +919876543210, in small hex letters")
+	}
+	var views int64
+	err := pgx.BeginFunc(r.Context(), a.db, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(r.Context(), `select forget_shopper($1)`, hashShopper(a.cfg.ShopperSecret, in.Shopper)).Scan(&views); err != nil {
+			return err
+		}
+		return a.audit(r, tx, "forget_shopper", "", map[string]int64{"views": views})
+	})
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, map[string]int64{"views": views})
+}

@@ -27,6 +27,9 @@ pub struct Ticket {
     /// The website's id for the shopper, already hashed, and its order number.
     #[serde(rename = "u", default, skip_serializing_if = "Option::is_none")]
     pub shopper: Option<String>,
+    /// The shopper agreed to recommendations.
+    #[serde(rename = "g", default, skip_serializing_if = "std::ops::Not::not")]
+    pub personal: bool,
     #[serde(rename = "o", default, skip_serializing_if = "Option::is_none")]
     pub order: Option<String>,
 }
@@ -94,6 +97,7 @@ mod tests {
             hour: 9,
             issued: 1000,
             shopper: Some("sabc".into()),
+            personal: true,
             order: None,
         };
         let sealed = s.seal(&t);

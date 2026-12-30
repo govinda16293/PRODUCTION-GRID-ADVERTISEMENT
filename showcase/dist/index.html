@@ -50,6 +50,9 @@ code, #block { font-family: ui-monospace, Menlo, Consolas, monospace; font-size:
 .lane.win .bar span { background: var(--green); } .lane .num, td.num, th.num { font-variant-numeric: tabular-nums; text-align: right; }
 .lane .num { display: flex; gap: 10px; align-items: center; } button.tiny { padding: 4px 10px; font-size: .88rem; border-color: var(--rule); }
 .lane small { grid-column: 1 / -1; color: var(--soft); font-size: .92rem; }
+.past { display: grid; gap: 10px; } .past > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; } .past .count { display: flex; align-items: center; gap: 4px; } .past output { min-width: 2ch; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.past .count button { width: 44px; text-align: center; padding: 0; border-color: var(--rule); }
+.lane .bar.was { height: 5px; margin-top: 3px; } .lane .bar.was span, .lane.win .bar.was span { background: var(--soft); }
 .outs { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; } .outs li { background: var(--pink); border-radius: 6px; padding: 10px 12px; }
 .money { border-top: 3px solid var(--ink); padding-top: 14px; display: grid; gap: 10px; }
 .money dl { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; } .money dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
@@ -117,6 +120,25 @@ footer { padding-top: 56px; padding-bottom: 48px; }
 </div>
 
 <section>
+  <h2>Ads picked from what a shopper bought before</h2>
+  <p>A machine learning model reads which shops a shopper ordered from and which ads they clicked, and works out how likely they are to click each ad next. Change the history and watch the chances move. It works only for shoppers who agreed, and it forgets anyone who asks.</p>
+  <div class="picks" id="shoppers"></div>
+  <div class="two">
+    <div class="stack">
+      <div class="group"><h3>Earlier orders</h3><div class="past" id="bought"></div></div>
+      <fieldset class="group"><legend>Ads they clicked</legend><div class="picks" id="clickedAds"></div></fieldset>
+      <div class="picks"><button type="button" id="agree"></button></div>
+    </div>
+    <div class="stack">
+      <fieldset class="group"><legend>Now they order from</legend><div class="picks" id="recShops"></div></fieldset>
+      <p class="big" id="recAnswer" aria-live="polite"></p>
+      <ol class="lanes" id="recLanes"></ol>
+      <p class="note">The thick bar is this shopper's chance of clicking. The thin one is the chance for a shopper with no history. Ads are in the order the auction ranks them, by bid × chance.</p>
+    </div>
+  </div>
+</section>
+
+<section>
   <h2>Did the ad sell anything extra?</h2>
   <p>Some people who click would have bought anyway. So the platform holds each ad back from one shopper in five and counts who buys within a week. The gap between the two groups is what the ad really did.</p>
   <div class="picks" id="liftShops"></div>
@@ -155,14 +177,14 @@ footer { padding-top: 56px; padding-bottom: 48px; }
   <table class="compare">
     <thead><tr><th></th><th>Razorpay's article</th><th>Hoarding</th></tr></thead>
     <tbody>
-      <tr><th>Choosing the ad</th><td data-who="Razorpay's article">Priority and randomisation. Click performance is on the roadmap.</td><td data-who="Hoarding">Bid × predicted click rate. New ads get 5% of requests, so none is starved.</td></tr>
+      <tr><th>Choosing the ad</th><td data-who="Razorpay's article">Priority and randomisation. Click performance is on the roadmap.</td><td data-who="Hoarding">Bid × predicted click rate, using past orders of shoppers who agreed. New ads get 5% of requests, so none is starved.</td></tr>
       <tr><th>Price</th><td data-who="Razorpay's article">No bidding, by choice. The article does not say how prices are set.</td><td data-who="Hoarding">Second-price auction. The winner pays just enough to beat the next brand.</td></tr>
       <tr><th>Extra sales</th><td data-who="Razorpay's article">Attribution of views and clicks. Holding ads back is not mentioned.</td><td data-who="Hoarding">Holds ads back from some shoppers and reports extra buyers with a likely range.</td></tr>
       <tr><th>Joining</th><td data-who="Razorpay's article">Set up by Razorpay's team. Self-serve is on the roadmap.</td><td data-who="Hoarding">Brands and shops both join by themselves. Shops prove their domain through DNS.</td></tr>
       <tr><th>Ad review</th><td data-who="Razorpay's article">Every campaign is reviewed. The article does not say how.</td><td data-who="Hoarding">Regex rules in English and Hindi decide at once and send doubtful ads to a person.</td></tr>
       <tr><th>Rewards, daily limits, pacing, brand blocking</th><td data-who="Razorpay's article">Yes</td><td data-who="Hoarding">Yes</td></tr>
-      <tr><th>Speed</th><td data-who="Razorpay's article">Over 4,000 requests a second in production, tested to 12,000.</td><td data-who="Hoarding">9,131 a second in a test on one 4-core machine, with 1,000 regex campaigns.</td></tr>
-      <tr><th>Real traffic</th><td data-who="Razorpay's article">Live with several publishers, with targeting from payment data.</td><td data-who="Hoarding">None yet, and no targeting from payment data. Razorpay is well ahead here.</td></tr>
+      <tr><th>Speed</th><td data-who="Razorpay's article">Over 4,000 requests a second in production, tested to 12,000.</td><td data-who="Hoarding">About 9,100 a second in a test on one 4-core machine with 1,000 regex campaigns, or 7,700 when every shopper has a history.</td></tr>
+      <tr><th>Real traffic</th><td data-who="Razorpay's article">Live with several publishers, with targeting from payment data.</td><td data-who="Hoarding">None yet. The recommendations have learned only from made-up orders. Razorpay is well ahead here.</td></tr>
     </tbody>
   </table>
 </section>
@@ -171,9 +193,9 @@ footer { padding-top: 56px; padding-bottom: 48px; }
   <h2>What runs behind it</h2>
   <p>This page is a copy of the rules that runs in your browser. The full platform is a separate working system, tested end to end with a stand-in for Razorpay's payment API.</p>
   <div class="parts">
-    <div><h3>Ad server in Rust</h3><p>Checks every campaign's patterns in one pass, runs the auction and records clicks. In the load test, 99% of ad requests were answered within 9 ms.</p></div>
+    <div><h3>Ad server in Rust</h3><p>Checks every campaign's patterns in one pass, runs the auction and records clicks. In the load test, 99% of ad requests were answered within 10 ms.</p></div>
     <div><h3>Accounts and money in Go</h3><p>Top-ups through Razorpay Checkout, refunds, GST receipts, ad review and the pages where brands and shops run things themselves. Every paisa goes through a ledger.</p></div>
-    <div><h3>Click prediction in Python</h3><p>Learns from past views how likely each ad is to be clicked. The rates on this page come from a model trained on the made-up traffic above.</p></div>
+    <div><h3>Recommendations in Python</h3><p>Learns from past orders, views and clicks which ad suits which shopper. The chances on this page come from a model trained on the made-up traffic above.</p></div>
   </div>
   <p class="note">Not done yet: a run with real Razorpay test keys, automatic payouts to shops, and real traffic. The load test shared its machine with the program that sent the requests.</p>
 </section>
@@ -183,123 +205,123 @@ footer { padding-top: 56px; padding-bottom: 48px; }
 {
 // Made-up data from api/cmd/demoseed, and the click model that ml/train.py learned from it.
 const DATA = {
- "views": 23130,
- "clicks": 1161,
- "free": 102,
- "spent": 966900,
- "owners": 676316,
+ "views": 22855,
+ "clicks": 1214,
+ "free": 125,
+ "spent": 1068487,
+ "owners": 747401,
  "days": [
   [
    1,
-   55620
+   63159
   ],
   [
    2,
-   54592
+   73275
   ],
   [
    3,
-   59453
+   59196
   ],
   [
    4,
-   53999
+   74113
   ],
   [
    5,
-   72499
+   70101
   ],
   [
    6,
-   74457
+   56789
   ],
   [
    7,
-   65810
+   80402
   ],
   [
    8,
-   66730
+   82321
   ],
   [
    9,
-   81260
+   88950
   ],
   [
    10,
-   65167
+   75418
   ],
   [
    11,
-   81714
+   79405
   ],
   [
    12,
-   73243
+   95118
   ],
   [
    13,
-   77703
+   83729
   ],
   [
    14,
-   84653
+   86511
   ]
  ],
  "ads": [
   [
    "Chai Baksa",
-   11906,
-   768,
-   501869
+   11823,
+   744,
+   474543
   ],
   [
    "Gully Kicks",
-   654,
-   20,
-   28795
+   624,
+   25,
+   34813
   ],
   [
    "Khel Ghar",
-   3860,
-   182,
-   206795
+   3768,
+   226,
+   254650
   ],
   [
    "Mitti Diya",
-   2227,
-   88,
-   71051
+   2223,
+   96,
+   77543
   ],
   [
    "Pustak Adda",
-   894,
-   50,
-   29821
+   951,
+   40,
+   24216
   ],
   [
    "Safar Bags",
-   3589,
-   53,
-   128569
+   3466,
+   83,
+   202722
   ]
  ],
  "lift": [
   {
    "shop": "Chai Baksa",
-   "shown": 11383,
-   "shownBought": 645,
-   "held": 2938,
-   "heldBought": 79,
-   "spent": 479536
+   "shown": 3354,
+   "shownBought": 181,
+   "held": 867,
+   "heldBought": 29,
+   "spent": 473801
   },
   {
    "shop": "Safar Bags",
-   "shown": 2941,
-   "shownBought": 69,
-   "held": 705,
-   "heldBought": 16,
-   "spent": 105685
+   "shown": 1941,
+   "shownBought": 58,
+   "held": 495,
+   "heldBought": 13,
+   "spent": 187447
   }
  ],
  "adverts": [
@@ -389,9 +411,7 @@ const DATA = {
    "slot": "15a1de3e-2087-589a-a615-ca262a4b2c5e",
    "name": "Harit Plants",
    "domain": "harit-plants.example",
-   "block": [
-    "chai"
-   ],
+   "block": [],
    "cat": "garden",
    "item": "Areca palm, 2 feet",
    "amount": 549
@@ -431,7 +451,7 @@ const DATA = {
   }
  ]
 };
-const MODEL = {"version":1,"intercept":-2.01803,"weights":{"campaign=1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.55544,"campaign=60f39dc2-bdea-58e0-be1f-5223978b94b2":0.11879,"campaign=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.1154,"campaign=9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.25962,"campaign=bdb9aede-0521-52b3-be3d-e72a4b56372c":0.27679,"campaign=c9b715d9-fb09-5017-be3d-8a66c65712bb":-1.21044,"device=desktop":-1.51081,"device=mobile":-0.23451,"hour=0":0.16424,"hour=1":-0.19133,"hour=10":-0.23031,"hour=11":0.01815,"hour=12":0.10092,"hour=13":-0.3002,"hour=14":-0.15615,"hour=15":-0.24284,"hour=16":-0.10366,"hour=17":-0.16151,"hour=18":-0.26473,"hour=19":0.00116,"hour=2":0.08601,"hour=20":0.09715,"hour=21":-0.09157,"hour=22":0.11248,"hour=23":-0.09907,"hour=3":-0.15569,"hour=4":-0.42629,"hour=5":-0.10421,"hour=6":0.03954,"hour=7":0.3388,"hour=8":0.08813,"hour=9":-0.26436,"slot=126daeb0-7ce7-58e0-8e82-803cefb57b95":-0.40004,"slot=15a1de3e-2087-589a-a615-ca262a4b2c5e":-0.36611,"slot=1f22723c-e0d6-562d-904c-5e2b48960f2e":-0.58651,"slot=e8ca7a1e-2017-5e63-987e-8dba23f86688":-0.39267}};
+const MODEL = {"version":2,"intercept":-3.43184,"weights":{"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>1d0f9ac9-2063-5548-8a30-5247c61916ec":0.22262,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.04246,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.4341,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.30851,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.19811,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.10726,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.20817,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.18769,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.50954,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.31577,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.19728,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.16798,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.24685,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.18513,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.30496,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.04765,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.06247,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>c9b715d9-fb09-5017-be3d-8a66c65712bb":0.24273,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.37478,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.06591,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.26205,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.12056,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.07433,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.07961,"campaign=1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.02379,"campaign=60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.00231,"campaign=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.14282,"campaign=9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.09979,"campaign=bdb9aede-0521-52b3-be3d-e72a4b56372c":0.2819,"campaign=c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.44373,"clicked=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e>1d0f9ac9-2063-5548-8a30-5247c61916ec":0.10265,"clicked=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.07712,"clicked=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.07048,"clicked=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.10649,"clicked=9afa4770-34d8-53ab-8ef8-f6e3dde965f7>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.00807,"clicked=9afa4770-34d8-53ab-8ef8-f6e3dde965f7>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.19998,"clicked=9afa4770-34d8-53ab-8ef8-f6e3dde965f7>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.00928,"clicked=9afa4770-34d8-53ab-8ef8-f6e3dde965f7>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.09612,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.09783,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.1272,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.03177,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.05054,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.19306,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.14328,"clicked=c9b715d9-fb09-5017-be3d-8a66c65712bb>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.1947,"clicked=c9b715d9-fb09-5017-be3d-8a66c65712bb>c9b715d9-fb09-5017-be3d-8a66c65712bb":0.16156,"device=desktop":-0.67939,"device=mobile":0.53448,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.02379,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.0565,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.14282,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.12166,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.10258,"here=15a1de3e-2087-589a-a615-ca262a4b2c5e>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.18738,"here=15a1de3e-2087-589a-a615-ca262a4b2c5e>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.01592,"here=15a1de3e-2087-589a-a615-ca262a4b2c5e>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.24424,"here=15a1de3e-2087-589a-a615-ca262a4b2c5e>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.49768,"here=1f22723c-e0d6-562d-904c-5e2b48960f2e>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.0646,"here=1f22723c-e0d6-562d-904c-5e2b48960f2e>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.18926,"here=1f22723c-e0d6-562d-904c-5e2b48960f2e>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.03407,"here=1f22723c-e0d6-562d-904c-5e2b48960f2e>c9b715d9-fb09-5017-be3d-8a66c65712bb":0.15653,"here=e8ca7a1e-2017-5e63-987e-8dba23f86688>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.18159,"here=e8ca7a1e-2017-5e63-987e-8dba23f86688>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.10539,"here=e8ca7a1e-2017-5e63-987e-8dba23f86688>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.19339,"hour=0":-0.12248,"hour=1":0.03515,"hour=10":0.00667,"hour=11":-0.10917,"hour=12":0.05386,"hour=13":0.0458,"hour=14":-0.24664,"hour=15":-0.0571,"hour=16":-0.10993,"hour=17":0.06734,"hour=18":0.08659,"hour=19":0.12539,"hour=2":-0.36174,"hour=20":0.01807,"hour=21":0.34257,"hour=22":0.04237,"hour=23":-0.12056,"hour=3":-0.15397,"hour=4":0.09539,"hour=5":0.21181,"hour=6":-0.13536,"hour=7":0.01659,"hour=8":0.07676,"hour=9":0.04771,"passed=1d0f9ac9-2063-5548-8a30-5247c61916ec":0.07864,"passed=60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.3081,"passed=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.00756,"passed=9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.02186,"passed=bdb9aede-0521-52b3-be3d-e72a4b56372c":0.00626,"passed=c9b715d9-fb09-5017-be3d-8a66c65712bb":0.0123,"slot=126daeb0-7ce7-58e0-8e82-803cefb57b95":-0.04871,"slot=15a1de3e-2087-589a-a615-ca262a4b2c5e":-0.08198,"slot=1f22723c-e0d6-562d-904c-5e2b48960f2e":-0.1314,"slot=e8ca7a1e-2017-5e63-987e-8dba23f86688":0.11719}};
 
 
 // Browser copies of the platform's rules, so the demo needs no server. The real
@@ -474,9 +494,12 @@ function review(title, body, landing) {
   return { status, hits };
 }
 
-function predict(model, campaign, slot, device, hour) {
+// `past` is what a shopper who agreed did before. See adserver/src/ctr.rs.
+function predict(model, campaign, slot, device, hour, { bought = {}, clicked = [], passed = [] } = {}) {
   const w = (k) => model.weights[k] ?? 0;
-  const z = model.intercept + w(`campaign=${campaign}`) + w(`slot=${slot}`) + w(`device=${device}`) + w(`hour=${hour}`);
+  const pairs = [[`here=${slot}`, 1], ...Object.entries(bought).map(([s, n]) => [`bought=${s}`, Math.log1p(n)]), ...clicked.map((c) => [`clicked=${c}`, 1])];
+  const z = model.intercept + w(`campaign=${campaign}`) + w(`slot=${slot}`) + w(`device=${device}`) + w(`hour=${hour}`)
+    + pairs.reduce((sum, [k, x]) => sum + x * w(`${k}>${campaign}`), 0) + (passed.includes(campaign) ? w(`passed=${campaign}`) : 0);
   return Math.min(0.5, Math.max(0.0005, 1 / (1 + Math.exp(-z))));
 }
 
@@ -494,7 +517,7 @@ const find = (patterns, text) => patterns.find((p) => new RegExp(p, "i").test(te
 
 // Sorts every ad into bidders and those left out, with the reason.
 // `site.refused` holds shops that the owner blocked, `seen` the views today by shop.
-function choose(adverts, site, page, device, hour, model, { seen = {}, floor = 100 } = {}) {
+function choose(adverts, site, page, device, hour, model, { seen = {}, past, floor = 100 } = {}) {
   const bids = [], out = [];
   for (const ad of adverts) {
     const excluded = find(ad.exclude, page);
@@ -504,7 +527,7 @@ function choose(adverts, site, page, device, hour, model, { seen = {}, floor = 1
     else if (blocked) out.push({ ...ad, why: `${site.name} blocks ads with`, pattern: blocked });
     else if (excluded) out.push({ ...ad, why: "this advertiser avoids pages with", pattern: excluded });
     else if (ad.include.length && !find(ad.include, page)) out.push({ ...ad, why: "this advertiser wants only pages with", pattern: ad.include.join("  or  ") });
-    else bids.push({ ...ad, ctr: predict(model, ad.id, site.slot, device, hour) });
+    else bids.push({ ...ad, ctr: predict(model, ad.id, site.slot, device, hour, past) });
   }
   bids.sort((a, b) => b.bid * b.ctr - a.bid * a.ctr);
   return { bids, out, result: auction(bids, floor) };
@@ -631,6 +654,52 @@ $("tries").append(...[["Cricket gear", "\\bcricket\\b"], ["Anything with a price
     $("block").value = state.block = lines.join("\n"); show();
   } })));
 
+const slotOf = (shop) => DATA.websites.find((w) => w.name === shop).slot;
+const adOf = (shop) => DATA.adverts.find((a) => a.shop === shop).id;
+const PEOPLE = [
+  ["Buys for the home", { "Harit Plants": 3, "Rasoi Steel": 3 }, ["Mitti Diya"], "Phone Wala"],
+  ["Buys phones and cricket gear", { "Phone Wala": 4, "Suti Kurta": 1 }, ["Khel Ghar"], "Phone Wala"],
+  ["Travels a lot", { "Suti Kurta": 4 }, ["Safar Bags"], "Suti Kurta"],
+  ["No history yet", {}, [], "Phone Wala"],
+];
+const rec = { bought: {}, clicked: [], shop: "", agreed: true };
+function person([, bought, clicked, shop]) { Object.assign(rec, { bought: { ...bought }, clicked: [...clicked], shop }); showRec(); }
+function showRec() {
+  $("bought").replaceChildren(...DATA.websites.map((w) => {
+    const n = rec.bought[w.name] ?? 0;
+    const step = (by, text, label) => el("button", { type: "button", textContent: text, ariaLabel: `${label} ${w.name}`, disabled: n + by < 0 || n + by > 20, onclick: (e) => {
+      const at = [...$("bought").querySelectorAll("button")].indexOf(e.currentTarget);
+      rec.bought[w.name] = n + by; showRec();
+      const again = $("bought").querySelectorAll("button"); (again[at].disabled ? again[at ^ 1] : again[at]).focus();
+    } });
+    return el("div", {}, el("span", { textContent: w.name }), el("span", { className: "count" }, step(-1, "−", "One order fewer from"), el("output", { textContent: n }), step(1, "+", "One more order from")));
+  }));
+  for (const b of $("clickedAds").children) b.setAttribute("aria-pressed", String(rec.clicked.includes(b.textContent)));
+  for (const b of $("recShops").children) b.setAttribute("aria-pressed", String(b.textContent === rec.shop));
+  $("agree").textContent = rec.agreed ? "Agreed to use past orders" : "Did not agree"; $("agree").setAttribute("aria-pressed", String(rec.agreed));
+
+  const site = DATA.websites.find((w) => w.name === rec.shop);
+  const page = `https://${site.domain}/order/success?cat=${site.cat}&amount=${site.amount}`;
+  const past = { bought: Object.fromEntries(Object.entries(rec.bought).filter(([, n]) => n).map(([s, n]) => [slotOf(s), n])), clicked: rec.clicked.map(adOf) };
+  const plain = choose(DATA.adverts, site, page, "mobile", 20, MODEL), r = rec.agreed ? choose(DATA.adverts, site, page, "mobile", 20, MODEL, { past }) : plain;
+  const [a, b] = [plain.result.winner.shop, r.result.winner.shop], some = Object.keys(past.bought).length || past.clicked.length;
+  $("recAnswer").textContent = !rec.agreed ? `Without consent the history is not used, so ${a} wins, as for everyone.` : !some ? `With no history, ${a} wins.`
+    : a === b ? `${a} wins, as it would without the history.` : `${b} wins for this shopper. Without the history it would be ${a}.`;
+  const was = Object.fromEntries(plain.bids.map((x) => [x.shop, x.ctr])), top = Math.max(...r.bids.map((x) => x.ctr), ...plain.bids.map((x) => x.ctr));
+  const pc = (x) => `${(100 * x).toFixed(1)}%`;
+  $("recLanes").replaceChildren(...r.bids.map((x) => {
+    const now = el("span"), then = el("span"); now.style.width = `${(x.ctr / top) * 100}%`; then.style.width = `${(was[x.shop] / top) * 100}%`;
+    return el("li", { className: x.shop === b ? "lane win" : "lane" }, el("b", { textContent: x.shop }), el("span", { className: "num", textContent: pc(x.ctr) }),
+      el("div", { className: "bar" }, now), el("div", { className: "bar was" }, then), el("small", { textContent: `${pc(was[x.shop])} without history. Bids ${rs(x.bid)} a click` }));
+  }));
+}
+$("clickedAds").append(...DATA.adverts.map((a) => el("button", { type: "button", className: "small", textContent: a.shop, onclick: () => {
+  rec.clicked = rec.clicked.includes(a.shop) ? rec.clicked.filter((s) => s !== a.shop) : [...rec.clicked, a.shop]; showRec(); } })));
+$("recShops").append(...DATA.websites.map((w) => el("button", { type: "button", className: "small", textContent: w.name, onclick: () => { rec.shop = w.name; showRec(); } })));
+$("shoppers").append(...PEOPLE.map((p) => el("button", { type: "button", textContent: p[0], onclick: () => person(p) })));
+$("agree").onclick = () => { rec.agreed = !rec.agreed; showRec(); };
+person(PEOPLE[0]);
+
 function showLift(shop) {
   const l = DATA.lift.find((x) => x.shop === shop), r = lift(l);
   const pc = (x) => `${(100 * x).toFixed(1)}%`, one = (x) => x.toFixed(1).replace("-", "−"), top = Math.max(r.p, r.q) * 1.1;
@@ -643,7 +712,7 @@ function showLift(shop) {
   const yes = r.verdict === "more";
   $("liftAnswer").textContent = yes ? `Yes. ${shop}'s ad brought ${one(r.extra)} extra buyers for every 100 shoppers, at ${rs(Math.round(r.cost))} each.`
     : `We can't tell. ${shop}'s gap is ${one(r.extra)} buyers for every 100 shoppers, small enough to be chance.`;
-  $("liftMore").textContent = `The real figure is likely between ${one(r.low)} and ${one(r.high)}. ${yes ? "Counting every buyer who got the ad would claim about twice as many sales."
+  $("liftMore").textContent = `The real figure is likely between ${one(r.low)} and ${one(r.high)}. ${yes ? `Counting every buyer who got the ad would claim ${one(l.shownBought / (r.extra * l.shown / 100))} times as many sales.`
     : "A report of clicks alone would not have warned the brand."}`;
 }
 choices($("liftShops"), DATA.lift.map((l) => [l.shop, l.shop]), () => DATA.lift[0].shop, showLift);

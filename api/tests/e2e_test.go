@@ -253,6 +253,7 @@ func start(t *testing.T, bin string, env ...string) {
 type adResult struct {
 	Title         string `json:"title"`
 	Reward        string `json:"reward"`
+	Personal      bool   `json:"personal"`
 	ClickURL      string `json:"click_url"`
 	ImpressionURL string `json:"impression_url"`
 }
@@ -363,7 +364,7 @@ func TestPlatform(t *testing.T) {
 	start(t, filepath.Join(bin, "api"), append(apiEnv, "LISTEN_ADDR=127.0.0.1:18082", "METRICS_ADDR=127.0.0.1:19102")...)
 	start(t, os.Getenv("ADSERVER_BIN"), "LISTEN_ADDR=127.0.0.1:18081", "METRICS_ADDR=127.0.0.1:19101", "PUBLIC_URL="+adsURL, "TRUST_PROXY=true",
 		"TOKEN_SECRET=0123456789abcdef0123456789abcdef", "SHOPPER_SECRET="+shopperSecret, "EXPLORE_PERCENT=0",
-		"MODEL_PATH="+filepath.Join(bin, "none.json"))
+		"MODEL_PATH="+filepath.Join(bin, "model.json"))
 	for _, u := range []string{apiURL + "/healthz", noTax + "/healthz", adsURL + "/healthz"} {
 		eventually(t, 15*time.Second, u, func() bool {
 			res, err := http.Get(u)
@@ -650,7 +651,7 @@ func TestPlatform(t *testing.T) {
 	})
 
 	t.Run("monthly invoice", func(t *testing.T) {
-		if _, err := db.Exec(ctx, `update ledger set created_at = now() - interval '1 month' where kind = 'click'
+		if _, err := db.Exec(ctx, `update ledger set created_at = (date_trunc('month', now() at time zone 'Asia/Kolkata') - interval '10 days') at time zone 'Asia/Kolkata' where kind = 'click'
 			and advertiser_id = (select id from advertisers where email = 'asha@example.in')`); err != nil {
 			t.Fatal(err)
 		}
@@ -864,6 +865,80 @@ func TestPlatform(t *testing.T) {
 		eventually(t, 10*time.Second, "cap from other copies", func() bool {
 			return adFor(t, shopSlot, done, "&shopper="+shopperID(52), phone) == nil
 		})
+	})
+
+	t.Run("recommendations", func(t *testing.T) {
+		mira.call(200, "PUT", apiURL+"/api/campaigns/"+tea, teaAd(0, 0, ""))
+		lamp := campaign("Brass lamp", 300, 1500_00)
+		lamp["frequency_cap"] = 0
+		lampID := mira.call(201, "POST", apiURL+"/api/campaigns", lamp)["id"].(string)
+		// Tea bids more. People who clicked tea before are far likelier to click the lamp.
+		model := func(weights string) {
+			t.Helper()
+			tmp := filepath.Join(bin, "model.tmp")
+			if err := os.WriteFile(tmp, []byte(`{"version": 2, "intercept": -4, "weights": {`+weights+`}}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(tmp, filepath.Join(bin, "model.json")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		model(fmt.Sprintf(`"clicked=%s>%s": 3`, tea, lampID))
+		time.Sleep(5 * time.Second)
+		title := func(n int, more string) string {
+			a := adFor(t, shopSlot, done, "&shopper="+shopperID(n)+more, phone)
+			if a == nil {
+				return ""
+			}
+			if a.Personal != (a.Title == "Brass lamp") {
+				t.Errorf("%s says personal is %v", a.Title, a.Personal)
+			}
+			return a.Title
+		}
+		click := func(n int, more string) {
+			t.Helper()
+			a := adFor(t, shopSlot, done, "&shopper="+shopperID(n)+more, phone)
+			if a == nil || a.Title != "Assam tea" {
+				t.Fatal("wanted the tea ad first", a)
+			}
+			ip := fmt.Sprintf("203.0.113.%d", n)
+			get(t, a.ImpressionURL, ip, phone)
+			time.Sleep(4 * time.Second) // so that the click is read after the view
+			get(t, a.ClickURL, ip, phone)
+		}
+		const yes = "&personal=1"
+		click(60, yes)
+		click(61, "") // never agreed
+		eventually(t, 10*time.Second, "an ad picked from an earlier click", func() bool { return title(60, yes) == "Brass lamp" })
+		for _, c := range []struct {
+			n    int
+			more string
+		}{{60, ""}, {60, "&personal=0"}, {61, yes}, {62, yes}} {
+			if got := title(c.n, c.more); got != "Assam tea" {
+				t.Errorf("shopper %d with %q got %q", c.n, c.more, got)
+			}
+		}
+
+		open := adFor(t, shopSlot, done, "&shopper="+shopperID(60)+yes, phone)
+		forget := func(want int, shopper string, key string) obj {
+			t.Helper()
+			return nobody.call(want, "POST", apiURL+"/api/admin/shoppers/forget", obj{"shopper": shopper}, "Authorization", "Bearer "+key)
+		}
+		forget(401, shopperID(60), "nope")
+		forget(400, "+919800000060", "admin")
+		time.Sleep(1100 * time.Millisecond) // tickets carry whole seconds
+		if n := forget(200, shopperID(60), "admin")["views"]; n != 1.0 {
+			t.Fatal("views forgotten:", n)
+		}
+		eventually(t, 10*time.Second, "a forgotten shopper", func() bool { return title(60, yes) == "Assam tea" })
+		get(t, open.ImpressionURL, "203.0.113.60", phone) // the ad that was already open
+		var known, unnamed int
+		if err := db.QueryRow(ctx, `select count(*) filter (where personal), count(*) filter (where shopper_hash is null)
+			from impressions where slot_id = $1 and campaign_id = $2`, shopSlot, lampID).Scan(&known, &unnamed); err != nil || known != 0 || unnamed != 1 {
+			t.Fatal("an open ad brought a forgotten shopper back", known, unnamed, err)
+		}
+		model("")
+		mira.call(200, "POST", apiURL+"/api/campaigns/"+lampID+"/status", obj{"status": "paused"})
 	})
 
 	t.Run("lift test", func(t *testing.T) {

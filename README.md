@@ -11,13 +11,13 @@ the demo are made up.
 
 Project by [govinda16293](https://github.com/govinda16293).
 
-**What makes it different:** it can tell a brand how many sales the ad *caused*, not
-only how many clicks it got. See [lift tests](#rewards-limits-and-lift-tests). It also
-learns which ads suit each shopper from their past orders, if they agreed. See
-[recommendations](#recommendations).
+**All data is made up, and there has been no live traffic.** What I most wanted to get
+right: telling a brand how many sales the ad *caused*, not only how many clicks it got
+([lift tests](#rewards-limits-and-lift-tests)), and picking ads from past orders only
+for shoppers who agreed ([recommendations](#recommendations)).
 
 - [What it does](#what-it-does)
-- [Compared with Razorpay Engage](#compared-with-razorpay-engage)
+- [Choices and trade-offs](#choices-and-trade-offs)
 - [How it works](#how-it-works)
 - [Recommendations](#recommendations)
 - [Run the demo](#run-the-demo)
@@ -47,36 +47,29 @@ learns which ads suit each shopper from their past orders, if they agreed. See
 - New review rules can be tried on running ads first, and need no release.
 - A ledger row for every paisa, alerts, and daily backups that are restored and checked.
 
-## Compared with Razorpay Engage
+## Choices and trade-offs
 
-Razorpay's product here is [Engage Ad Max](https://razorpay.com/engage/ad-max/faq-merchants/),
-which shows brand ads on merchants' payment success pages. When we read its public
-FAQ on 30 December 2026, the copy we got showed the questions without the answers,
-so its features could not be compared one by one.
+| What I chose | What it costs | Why |
+| --- | --- | --- |
+| Postgres holds everything, and ad servers keep a copy in memory that is two seconds old | Each ad server holds all campaigns and recent shopper histories, so memory grows with both | Choosing an ad never waits for the database, and there is one system to run and back up |
+| A click is charged in one database transaction that locks the brand and then the shop | Clicks for one brand, or in one shop, go through one at a time | Wallets, budgets and the ledger can never disagree, even with clicks at the same moment |
+| Second-price auction on bid × predicted click rate | With few brands the winner often pays the floor price, and shops earn less | A brand can bid what a click is worth to it, without guessing what others bid |
+| Logistic regression, trained once a day | It cannot learn that three things matter together, and a new ad waits a day | 20 lines of Rust run it in microseconds, every weight can be read, and training takes seconds |
+| Regex for ad review | It knows words, not meaning | A decision is instant, can be explained to the brand, and a new rule needs no release |
+| Lift tests hold the ad back from shoppers who would have won it | The brand pays with sales it might have had | Clicks say who noticed an ad. Only a comparison says what it caused |
 
-The table uses Razorpay's engineering article on
-[its ad network](https://engineering.razorpay.com/inside-razorpays-ad-network-from-offline-campaigns-to-real-time-ad-serving-ad64dcb8599c)
-from November 2026 instead. That article does not name Ad Max, and the real network
-may do more than it says.
+**What I would change at a payment company's scale**
 
-| | Razorpay's article | Hoarding | Ahead |
-| --- | --- | --- | --- |
-| Extra sales caused by an ad | Records views, clicks and redirects. Holding ads back to compare is not mentioned | Compares buyers who got the ad with shoppers it was held back from, with a 95% range | Hoarding |
-| Choosing the ad | Business priority and randomisation. Click performance is on the roadmap | Bid × predicted click rate, for each shopper who agreed and on average for the rest. New ads share 5% of requests | Hoarding |
-| Joining | Set up by Razorpay's team. Self-serve is on the roadmap | Brands and shops join by themselves | Hoarding |
-| Price | No bidding, by choice. How prices are set is not said | Second-price auction: the winner pays just enough to beat the next brand | Different choice |
-| Ad review | Every campaign is reviewed. How is not said | Regex rules decide at once, and a person checks doubtful ads | Can't tell |
-| Brand blocking | Shops can block advertisers and categories | Shops can allow or block brands, and block words by regex. No categories | About even |
-| Rewards, daily limits, budget pacing | Yes | Yes | About even |
-| Speed | Over 4,000 requests a second in production, tested to 12,000 | About 9,100 a second in a test on one 4-core machine, or 7,700 when every shopper has a history | Can't compare: different machines and tests |
-| Using payment data | Audience segments built from payment data | A model learns from past orders in shops that use Hoarding. So far those orders are made up | Razorpay: it has real payments |
-| Real traffic | Live with several publishers | None yet | Razorpay |
+- **Views through a queue.** Each view is one row in Postgres now. At thousands of views a second they belong in a log such as Kafka, written in batches, with reports from a column store. Clicks stay in Postgres, because money moves on them.
+- **Shopper histories in a shared store** such as Redis or Valkey, looked up once for each request, instead of a copy in every ad server.
+- **Budgets split between ad servers** in small parts, so a popular brand's row is not locked for each click.
+- **No shopper ids from shops at all.** A payment company already knows who paid. It can sign the page itself, and ask for consent once, in checkout.
+- **Recommendations proven first.** So far they are measured only on made-up shoppers.
 
-**In short:** Hoarding goes further in proving extra sales, ranking by click
-performance and letting everyone join by themselves. Razorpay goes further in payment
-data and in being proven with real shoppers. The two fit together: lift tests need the
-same shopper to be recognised in two shops, and a payment company already sees both
-payments.
+Razorpay runs a real product here, [Engage Ad Max](https://razorpay.com/engage/ad-max/faq-merchants/),
+and its engineers have written about
+[their ad network](https://engineering.razorpay.com/inside-razorpays-ad-network-from-offline-campaigns-to-real-time-ad-serving-ad64dcb8599c).
+Hoarding has had no live traffic, so it is a study of the same problem and not a rival.
 
 ## How it works
 

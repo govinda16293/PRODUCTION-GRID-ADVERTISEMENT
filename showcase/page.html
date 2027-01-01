@@ -172,19 +172,18 @@ footer { padding-top: 56px; padding-bottom: 48px; }
 </section>
 
 <section>
-  <h2>Next to the ad network Razorpay described</h2>
-  <p>Razorpay's engineers wrote about <a href="https://engineering.razorpay.com/inside-razorpays-ad-network-from-offline-campaigns-to-real-time-ad-serving-ad64dcb8599c">how their ad network works</a> in November 2026. This compares that article with what runs here. The real network may do more than the article says.</p>
+  <h2>Choices, and what they cost</h2>
+  <p>Razorpay runs a real ad network, and its engineers wrote about <a href="https://engineering.razorpay.com/inside-razorpays-ad-network-from-offline-campaigns-to-real-time-ad-serving-ad64dcb8599c">how it works</a>. This is a study of the same problem.</p>
   <table class="compare">
-    <thead><tr><th></th><th>Razorpay's article</th><th>Hoarding</th></tr></thead>
+    <thead><tr><th></th><th>What it does</th><th>What that costs</th></tr></thead>
     <tbody>
-      <tr><th>Choosing the ad</th><td data-who="Razorpay's article">Priority and randomisation. Click performance is on the roadmap.</td><td data-who="Hoarding">Bid × predicted click rate, using past orders of shoppers who agreed. New ads get 5% of requests, so none is starved.</td></tr>
-      <tr><th>Price</th><td data-who="Razorpay's article">No bidding, by choice. The article does not say how prices are set.</td><td data-who="Hoarding">Second-price auction. The winner pays just enough to beat the next brand.</td></tr>
-      <tr><th>Extra sales</th><td data-who="Razorpay's article">Attribution of views and clicks. Holding ads back is not mentioned.</td><td data-who="Hoarding">Holds ads back from some shoppers and reports extra buyers with a likely range.</td></tr>
-      <tr><th>Joining</th><td data-who="Razorpay's article">Set up by Razorpay's team. Self-serve is on the roadmap.</td><td data-who="Hoarding">Brands and shops both join by themselves. Shops prove their domain through DNS.</td></tr>
-      <tr><th>Ad review</th><td data-who="Razorpay's article">Every campaign is reviewed. The article does not say how.</td><td data-who="Hoarding">Regex rules in English and Hindi decide at once and send doubtful ads to a person.</td></tr>
-      <tr><th>Rewards, daily limits, pacing, brand blocking</th><td data-who="Razorpay's article">Yes</td><td data-who="Hoarding">Yes</td></tr>
-      <tr><th>Speed</th><td data-who="Razorpay's article">Over 4,000 requests a second in production, tested to 12,000.</td><td data-who="Hoarding">About 9,100 a second in a test on one 4-core machine with 1,000 regex campaigns, or 7,700 when every shopper has a history.</td></tr>
-      <tr><th>Real traffic</th><td data-who="Razorpay's article">Live with several publishers, with targeting from payment data.</td><td data-who="Hoarding">None yet. The recommendations have learned only from made-up orders. Razorpay is well ahead here.</td></tr>
+      <tr><th>Choosing the ad</th><td data-who="What it does">Bid × predicted click rate, in a second-price auction. New ads get 5% of requests, so none is starved.</td><td data-who="What that costs">With few brands the winner often pays the lowest price, and shops earn less.</td></tr>
+      <tr><th>Extra sales</th><td data-who="What it does">The ad is held back from some shoppers, and buyers in the two groups are compared, with a likely range.</td><td data-who="What that costs">The brand gives up some sales while it finds out.</td></tr>
+      <tr><th>Money</th><td data-who="What it does">One database transaction charges a click, so wallets and ledger always agree.</td><td data-who="What that costs">Clicks for one brand go through one at a time. At a large scale budgets would be split between servers.</td></tr>
+      <tr><th>Past orders</th><td data-who="What it does">Used only when the shop signs that the shopper agreed.</td><td data-who="What that costs">Each ad server keeps recent histories in memory. At a large scale they belong in a shared store.</td></tr>
+      <tr><th>Ad review</th><td data-who="What it does">Regex rules in English and Hindi decide at once and send doubtful ads to a person.</td><td data-who="What that costs">Regex knows words, not meaning.</td></tr>
+      <tr><th>Fake clicks</th><td data-who="What it does">Earnings wait seven days, new shops have a daily limit, and a shop with far too many clicks is put on hold.</td><td data-who="What that costs">It stops the cheap kind of fraud, not someone with many real phones.</td></tr>
+      <tr><th>Real traffic</th><td data-who="What it does">None yet. Everything here is made up.</td><td data-who="What that costs">Whether the recommendations help real shoppers is not known.</td></tr>
     </tbody>
   </table>
 </section>

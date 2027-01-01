@@ -76,7 +76,7 @@ Hoarding has had no live traffic, so it is a study of the same problem and not a
 
 1. The payment success page loads one script, which asks the ad server for an ad.
 2. The ad server checks every campaign's regex patterns in one pass, then the shop's rules, the shopper's daily limit and the budget.
-3. The remaining ads meet in an auction. The answer carries a signed ticket with the price, so nobody can change it.
+3. The remaining ads meet in an auction. The answer carries a sealed ticket with the price, which nobody else can read or change.
 4. The view is counted once half the ad is on screen.
 5. A click charges the brand once, credits the shop, shows the reward code if there is one, and opens the brand's page.
 6. Once a day, Python learns from past orders, views and clicks which ads suit whom, and the ad server picks up the new model.

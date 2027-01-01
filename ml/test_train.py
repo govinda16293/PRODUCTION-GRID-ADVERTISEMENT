@@ -63,6 +63,11 @@ class TrainTest(unittest.TestCase):
         self.assertAlmostEqual(predict(model, "good", "s1", "mobile", 12), 0.08, delta=0.025)
         self.assertLess(predict(model, "poor", "s1", "mobile", 12), 0.02)
 
+    def test_counting_leans_on_the_group_around_it(self):
+        seen = [View(0, "a", "s1", "mobile", 1)] * 1000 + [View(0, "b", "s1", "mobile", 1)] * 1000
+        got = train.counted(seen, [1] * 100 + [0] * 1900, [View(0, c, s, "mobile", 1) for c, s in (("a", "s1"), ("a", "new"), ("new", "s1"), ("b", "s1"))])
+        self.assertTrue(np.allclose(got, [0.1, 0.1, 0.05, 0.0], atol=0.002), got)
+
     def test_refuses_too_little_data(self):
         self.assertIsNone(train.train(views(500, lambda c, d: 0.5))[0])
         self.assertIsNone(train.train(views(5000, lambda c, d: 0.0))[0])

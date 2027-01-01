@@ -310,6 +310,20 @@ and 50 clicks, and saves a model only if it beats the average click rate on newe
 data it has not seen. The ad server picks up a new model within seconds. Until
 then every ad is treated as equally likely to be clicked.
 
+Beating the average is easy, so each run also reports a harder test: counting past
+clicks for each ad in each shop on each device, with no model. Lower is better:
+
+| On the demo data (log loss) | |
+| --- | --- |
+| The average click rate | 0.2014 |
+| Counting for each ad, shop and device | 0.1927 |
+| The model without histories | 0.1924 |
+| The model with histories | 0.1918 |
+
+So on this data most of the gain is there for anyone who counts, and the model adds
+a little. It should matter more with many ads and little data for each, which the
+demo data does not show. `beats_counting` in the `train` log says how it went.
+
 ## Not built
 
 Sending payouts automatically, a page where shoppers delete

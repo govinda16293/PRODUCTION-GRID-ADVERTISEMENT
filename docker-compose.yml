@@ -1,4 +1,4 @@
-x-db: &db postgres://ads:${POSTGRES_PASSWORD:?copy .env.example to .env}@db:5432/ads?sslmode=disable
+x-db: &db postgres://ads:${POSTGRES_PASSWORD:?run sh ops/make-env.sh first}@db:5432/ads?sslmode=disable
 x-service: &service
   restart: unless-stopped
   read_only: true

@@ -63,18 +63,23 @@ async fn main() {
     }
 }
 
+/// The example values are public: anyone could sign their own click prices.
+fn good_secret(name: &str, value: String) -> Result<String, String> {
+    if value.starts_with("change-me") {
+        return Err(format!("{name} is still the example value"));
+    }
+    if value.len() < 32 {
+        return Err(format!("{name} must be at least 32 random characters"));
+    }
+    Ok(value)
+}
+
 async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let must = |k: &str| env::var(k).ok().filter(|v| !v.is_empty()).ok_or(format!("set {k}"));
     let or = |k: &str, d: &str| env::var(k).ok().filter(|v| !v.is_empty()).unwrap_or(d.into());
 
-    let secret = must("TOKEN_SECRET")?;
-    if secret.len() < 32 {
-        return Err("TOKEN_SECRET must be at least 32 random characters".into());
-    }
-    let shopper_secret = must("SHOPPER_SECRET")?;
-    if shopper_secret.len() < 32 {
-        return Err("SHOPPER_SECRET must be at least 32 random characters".into());
-    }
+    let secret = good_secret("TOKEN_SECRET", must("TOKEN_SECRET")?)?;
+    let shopper_secret = good_secret("SHOPPER_SECRET", must("SHOPPER_SECRET")?)?;
     // TLS is used when the address asks for it, as managed databases do.
     let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
     let tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
@@ -442,4 +447,16 @@ async fn tag() -> Response {
         include_str!("tag.js"),
     )
         .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn example_and_short_secrets_are_refused() {
+        assert!(good_secret("S", "change-me-to-at-least-32-random-characters".into()).is_err());
+        assert!(good_secret("S", "short".into()).is_err());
+        assert!(good_secret("S", "0123456789abcdef0123456789abcdef".into()).is_ok());
+    }
 }

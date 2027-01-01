@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -87,6 +88,17 @@ func load() (settings, error) {
 	if n := len(s.web.ShopperSecret); n > 0 && n < 32 {
 		problems = append(problems, "SHOPPER_SECRET must be at least 32 random characters")
 	}
+	// The example values are public, so nobody may run with them, not even for a demo.
+	for _, k := range []string{"ADMIN_TOKEN", "SHOPPER_SECRET", "RAZORPAY_WEBHOOK_SECRET"} {
+		if strings.HasPrefix(os.Getenv(k), "change-me") {
+			problems = append(problems, k+" is still the example value")
+		}
+	}
+	if u, err := url.Parse(s.dbURL); err == nil && u.User != nil {
+		if p, _ := u.User.Password(); strings.HasPrefix(p, "change-me") {
+			problems = append(problems, "the database password is still the example value")
+		}
+	}
 	if number := strings.ToUpper(os.Getenv("SELLER_GSTIN")); number != "" {
 		p := gst.Party{Name: os.Getenv("SELLER_NAME"), Address: os.Getenv("SELLER_ADDRESS"), GSTIN: number}
 		if len(number) > 2 {
@@ -110,7 +122,7 @@ func load() (settings, error) {
 			problems = append(problems, "remove SMTP_INSECURE with live keys")
 		}
 		for k, v := range map[string]string{"ADMIN_TOKEN": s.web.AdminToken, "RAZORPAY_WEBHOOK_SECRET": s.web.WebhookSecret, "SHOPPER_SECRET": s.web.ShopperSecret} {
-			if len(v) < 24 || strings.HasPrefix(v, "change-me") {
+			if len(v) < 24 {
 				problems = append(problems, k+" must be a random value of at least 24 characters with live keys")
 			}
 		}

@@ -596,6 +596,44 @@ func TestPlatform(t *testing.T) {
 		}
 	})
 
+	t.Run("a price above the bid is not charged", func(t *testing.T) {
+		before := asha.balance()
+		show := func(ip string, price int64) *adResult {
+			t.Helper()
+			a := ad(t, slot, page, phone)
+			get(t, a.ImpressionURL, ip, phone)
+			// Stands in for a forged ticket: the ad server never signs this price.
+			if _, err := db.Exec(ctx, `update impressions set price_paise = $1 where id = (select id from impressions order by created_at desc limit 1)`, price); err != nil {
+				t.Fatal(err)
+			}
+			return a
+		}
+		verdict := func() (v string) {
+			_ = db.QueryRow(ctx, `select reason from clicks order by created_at desc limit 1`).Scan(&v)
+			return
+		}
+		get(t, show("203.0.113.11", 1000_00).ClickURL, "203.0.113.11", phone)
+		if v := verdict(); v != "bad_price" || asha.balance() != before {
+			t.Fatal("charged far more than the bid:", v)
+		}
+		// Lowering the bid does not make clicks free on ads that are already open.
+		a := show("203.0.113.12", 500)
+		for _, bid := range []int{200, 500} {
+			if _, err := db.Exec(ctx, `update campaigns set bid_paise = $2 where id = $1`, bats, bid); err != nil {
+				t.Fatal(err)
+			}
+			if bid == 200 {
+				get(t, a.ClickURL, "203.0.113.12", phone)
+			}
+		}
+		if v := verdict(); v != "billed" || before-asha.balance() != 500 {
+			t.Fatal("an honest click after the bid was lowered:", v)
+		}
+		if _, err := db.Exec(ctx, `update old_bids set replaced_at = now() - interval '2 hours'`); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("second price", func(t *testing.T) {
 		ravi.call(201, "POST", apiURL+"/api/campaigns", campaign("Helmets", 300, 50_00))
 		eventually(t, 10*time.Second, "price of 300", func() bool {
@@ -626,9 +664,9 @@ func TestPlatform(t *testing.T) {
 			(select count(*) from clicks where campaign_id = $1 and reason = 'over_budget')`, bats).Scan(&spent, &over); err != nil {
 			t.Fatal(err)
 		}
-		// ₹1 from before, then as many ₹3 clicks as fit in ₹50.
-		if spent != 49_00 || over == 0 {
-			t.Fatalf("spent %d with %d refused, want 4900 and some refused", spent, over)
+		// ₹6 from before, then as many ₹3 clicks as fit in ₹50.
+		if spent != 48_00 || over == 0 {
+			t.Fatalf("spent %d with %d refused, want 4800 and some refused", spent, over)
 		}
 	})
 
@@ -663,7 +701,7 @@ func TestPlatform(t *testing.T) {
 			}
 		}
 		d := asha.documents()[0]
-		if d["kind"] != "tax_invoice" || d["taxable_paise"] != 49_00.0 || d["cgst_paise"] != 441.0 || d["sgst_paise"] != 441.0 {
+		if d["kind"] != "tax_invoice" || d["taxable_paise"] != 48_00.0 || d["cgst_paise"] != 432.0 || d["sgst_paise"] != 432.0 {
 			t.Fatal(d)
 		}
 	})
@@ -1029,6 +1067,21 @@ func TestPlatform(t *testing.T) {
 		out, err := cmd.CombinedOutput()
 		if err == nil || !strings.Contains(string(out), "https://") || !strings.Contains(string(out), "RAZORPAY_BASE_URL") {
 			t.Fatalf("%v %s", err, out)
+		}
+	})
+
+	t.Run("example secrets are refused", func(t *testing.T) {
+		for _, c := range []struct{ bin, setting string }{
+			{filepath.Join(bin, "api"), "ADMIN_TOKEN=change-me"},
+			{filepath.Join(bin, "api"), "SHOPPER_SECRET=change-me-too-at-least-32-random-characters"},
+			{filepath.Join(bin, "api"), "DATABASE_URL=postgres://ads:change-me@127.0.0.1:1/ads"},
+			{os.Getenv("ADSERVER_BIN"), "TOKEN_SECRET=change-me-to-at-least-32-random-characters"},
+		} {
+			cmd := exec.Command(c.bin)
+			cmd.Env = append(append(os.Environ(), apiEnv...), "TOKEN_SECRET=0123456789abcdef0123456789abcdef", "LISTEN_ADDR=127.0.0.1:0", "METRICS_ADDR=127.0.0.1:0", c.setting)
+			if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "still the example value") {
+				t.Errorf("%s: %v %s", c.setting, err, out)
+			}
 		}
 	})
 

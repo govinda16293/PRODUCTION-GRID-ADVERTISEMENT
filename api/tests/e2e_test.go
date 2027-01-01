@@ -810,6 +810,27 @@ func TestPlatform(t *testing.T) {
 		eventually(t, 10*time.Second, "refused ad gone", func() bool { a := ad(t, slot, page, phone); return a == nil || a.Title == "Helmets" })
 	})
 
+	t.Run("each admin has a token", func(t *testing.T) {
+		as := func(token string, want int, method, path string, body any) obj {
+			t.Helper()
+			return nobody.call(want, method, apiURL+"/api/admin"+path, body, "Authorization", "Bearer "+token)
+		}
+		as("admin", 400, "POST", "/people", obj{"name": "owner"})
+		first := as("admin", 200, "POST", "/people", obj{"name": "asha"})["token"].(string)
+		asha := as("admin", 200, "POST", "/people", obj{"name": "asha"})["token"].(string)
+		as(first, 401, "GET", "/people", nil) // the new token replaced it
+		as(asha, 403, "POST", "/people", obj{"name": "ravi"})
+		as(asha, 403, "DELETE", "/people/asha", nil)
+		as(asha, 201, "POST", "/publishers", obj{"name": "News", "domain": "asha.example.in", "slot": "top", "floor_paise": 100})
+		seen := as(asha, 200, "GET", "/people", nil)
+		if last := seen["changes"].([]any)[0].(obj); seen["me"] != "asha" || last["who"] != "asha" || last["target"] != "asha.example.in" {
+			t.Fatal(seen)
+		}
+		as("admin", 200, "DELETE", "/people/asha", nil)
+		as(asha, 401, "GET", "/people", nil)
+		as("", 401, "GET", "/people", nil)
+	})
+
 	t.Run("regex rules from the admin", func(t *testing.T) {
 		rule := func(want int, dry bool) obj {
 			t.Helper()

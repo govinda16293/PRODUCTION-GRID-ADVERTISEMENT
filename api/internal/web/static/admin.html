@@ -70,6 +70,24 @@
       <div id="snippet" class="stack" hidden><p>Paste this into the website where the ad should appear:</p><pre></pre></div>
     </details>
   </section>
+
+  <section aria-labelledby="t-people" class="stack">
+    <h2 id="t-people">Admins</h2>
+    <div id="owner" class="stack" hidden>
+      <p>Give each person a token of their own. Then the list below says who did what, and you can remove one person without changing anything for the others.</p>
+      <form id="person" class="cols">
+        <label>Name <input name="name" minlength="2" maxlength="40" pattern="[a-z0-9._\-]+" title="Small letters, digits, dots or dashes" autocapitalize="none" autocomplete="off" required></label>
+        <button>Make a token</button>
+      </form>
+      <div id="new-token" class="stack" hidden><p>Send this to <strong></strong> in private. It is shown only now.</p><pre></pre></div>
+    </div>
+    <div class="scroll"><table><tbody id="people"></tbody></table></div>
+    <h3>Latest changes</h3>
+    <div class="scroll"><table>
+      <thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead>
+      <tbody id="changes"></tbody>
+    </table></div>
+  </section>
 </main>
 </body>
 </html>

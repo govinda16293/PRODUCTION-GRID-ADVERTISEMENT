@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/crypto/bcrypt"
 
 	"adplatform/api/internal/gst"
@@ -57,6 +56,8 @@ func hashToken(token string) []byte {
 	return sum[:]
 }
 
+// signup replaces an account that never confirmed its email, because anyone could
+// have made it. It has no money and no ads, which need a confirmed email.
 func (a *App) signup(w http.ResponseWriter, r *http.Request) error {
 	if !a.limits.signup.allow(a.clientIP(r)) {
 		return errTooMany
@@ -76,16 +77,23 @@ func (a *App) signup(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// Each sign-up sends an email, and the address may be someone else's.
+	if !a.limits.email.allow(in.Email) {
+		return errTooMany
+	}
 	var id string
 	err = pgx.BeginFunc(r.Context(), a.db, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(r.Context(), `insert into advertisers (email, password_hash, company_name)
-			values ($1, $2, $3) returning id::text`, in.Email, hash, in.Company).Scan(&id); err != nil {
+			values ($1, $2, $3) on conflict (email) do update set password_hash = excluded.password_hash, company_name = excluded.company_name,
+				billing = null, created_at = now() where advertisers.email_verified_at is null returning id::text`, in.Email, hash, in.Company).Scan(&id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(r.Context(), `delete from sessions where advertiser_id = $1`, id); err != nil {
 			return err
 		}
 		return a.mailLink(r.Context(), tx, id, in.Email, "verify")
 	})
-	var pe *pgconn.PgError
-	if errors.As(err, &pe) && pe.Code == "23505" {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return userError{http.StatusConflict, "An account with this email already exists. Sign in instead."}
 	}
 	if err != nil {
@@ -116,29 +124,63 @@ func (a *App) mailLink(ctx context.Context, tx pgx.Tx, id, email, purpose string
 	return err
 }
 
+var errOldLink = bad("This link has expired or was already used. Ask for a new one.")
+
 // useToken spends an email link and returns whose it was.
 func useToken(ctx context.Context, tx pgx.Tx, token, purpose string) (id string, err error) {
 	err = tx.QueryRow(ctx, `delete from email_tokens where token_hash = $1 and purpose = $2 and expires_at > now()
 		returning advertiser_id::text`, hashToken(token), purpose).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", bad("This link has expired or was already used. Ask for a new one.")
+		return "", errOldLink
 	}
 	return id, err
 }
 
+// verifyEmail needs the link from the email and the password chosen at sign-up.
+// The link alone is not enough: someone could sign up with another person's
+// address, and that person's click would hand them a confirmed account. Being
+// signed in to the account in this browser counts as knowing the password.
 func (a *App) verifyEmail(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		Token string `json:"token"`
+		Token    string `json:"token"`
+		Password string `json:"password"`
 	}
 	if err := read(r, &in); err != nil {
 		return err
 	}
-	err := pgx.BeginFunc(r.Context(), a.db, func(tx pgx.Tx) error {
-		id, err := useToken(r.Context(), tx, in.Token, "verify")
-		if err != nil {
+	var id, hash string
+	err := a.db.QueryRow(r.Context(), `select a.id::text, a.password_hash from email_tokens t join advertisers a on a.id = t.advertiser_id
+		where t.token_hash = $1 and t.purpose = 'verify' and t.expires_at > now()`, hashToken(in.Token)).Scan(&id, &hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errOldLink
+	}
+	if err != nil {
+		return err
+	}
+	signedIn := false
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		if err := a.db.QueryRow(r.Context(), `select exists (select 1 from sessions where token_hash = $1 and advertiser_id = $2 and expires_at > now())`,
+			hashToken(c.Value), id).Scan(&signedIn); err != nil {
 			return err
 		}
-		_, err = tx.Exec(r.Context(), `update advertisers set email_verified_at = coalesce(email_verified_at, now()) where id = $1`, id)
+	}
+	if !signedIn {
+		if in.Password == "" {
+			return userError{http.StatusForbidden, "Enter the password you chose when you created the account"}
+		}
+		if !a.limits.login.allow("verify " + id) {
+			return errTooMany
+		}
+		if bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil {
+			return userError{http.StatusForbidden, "That is not the password of this account. If someone else created it with your email, create your own: it replaces theirs."}
+		}
+	}
+	err = pgx.BeginFunc(r.Context(), a.db, func(tx pgx.Tx) error {
+		// Fails when the account was replaced a moment ago.
+		if _, err := useToken(r.Context(), tx, in.Token, "verify"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(r.Context(), `update advertisers set email_verified_at = coalesce(email_verified_at, now()) where id = $1`, id)
 		return err
 	})
 	if err != nil {

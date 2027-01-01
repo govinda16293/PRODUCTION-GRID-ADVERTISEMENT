@@ -442,6 +442,27 @@ func TestPlatform(t *testing.T) {
 		c.call(400, "PUT", apiURL+"/api/billing", obj{"name": "New", "address": "x", "state_code": "27", "gstin": "27AAPFU0939F1ZW"})
 	})
 
+	t.Run("someone else's email", func(t *testing.T) {
+		const address = "victim@example.in"
+		thief, owner := newClient(t), newClient(t)
+		up := func(c *client, pw string) {
+			c.call(200, "POST", apiURL+"/api/signup", obj{"email": address, "password": pw, "company": "x"})
+		}
+		up(thief, password)
+		link := in.link(t, address, "verify")
+		// Opening the link, which the owner might do, does not confirm the thief's account.
+		owner.call(403, "POST", apiURL+"/api/verify-email", obj{"token": link})
+		owner.call(403, "POST", apiURL+"/api/verify-email", obj{"token": link, "password": "the owner's guess"})
+		thief.call(403, "POST", apiURL+"/api/campaigns", obj{})
+		up(owner, "the owner's own one")
+		thief.call(401, "GET", apiURL+"/api/me", nil)
+		thief.call(401, "POST", apiURL+"/api/login", obj{"email": address, "password": password})
+		thief.call(400, "POST", apiURL+"/api/verify-email", obj{"token": link, "password": password})
+		link = in.link(t, address, "verify")
+		nobody.call(200, "POST", apiURL+"/api/verify-email", obj{"token": link, "password": "the owner's own one"}) // on another device
+		thief.call(409, "POST", apiURL+"/api/signup", obj{"email": address, "password": password, "company": "x"})
+	})
+
 	t.Run("password reset", func(t *testing.T) {
 		const address = "new@example.in"
 		thief, owner := newClient(t), newClient(t)

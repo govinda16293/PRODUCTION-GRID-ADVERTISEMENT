@@ -38,6 +38,12 @@
     <button>Email me a link</button>
     <button type="button" class="plain back">Back to sign in</button>
   </form>
+  <form id="confirm" hidden>
+    <h2>Confirm your email</h2>
+    <label>The password you chose for this account <input name="password" type="password" autocomplete="current-password" required></label>
+    <button>Confirm email</button>
+    <button type="button" class="plain back">I did not create this account</button>
+  </form>
   <form id="reset" hidden>
     <h2>Choose a new password</h2>
     <label>New password <input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="72" required></label>

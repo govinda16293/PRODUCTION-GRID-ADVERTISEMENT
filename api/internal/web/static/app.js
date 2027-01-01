@@ -128,7 +128,7 @@ $("sales-key").onclick = (e) => {
 };
 
 // Sign in and sign up
-const show = (id) => { for (const f of ["auth", "forgot", "reset"]) $(f).hidden = f !== id; };
+const show = (id) => { for (const f of ["auth", "forgot", "confirm", "reset"]) $(f).hidden = f !== id; };
 function setMode(up) {
   signingUp = up;
   $("company-field").hidden = !up;
@@ -156,7 +156,7 @@ $("resend").onclick = (e) => act(e.target, async () => {
 });
 
 // Links from our emails end in #verify=... or #reset=...
-let resetToken;
+let resetToken, verifyToken;
 async function followLink() {
   const [, purpose, token] = location.hash.match(/^#(verify|reset)=([\w-]+)$/) ?? [];
   if (!purpose) return;
@@ -171,9 +171,27 @@ async function followLink() {
     say("Email confirmed.");
     setMode(false);
   } catch (e) {
-    say(e.message, true);
+    if (e.status !== 403) return say(e.message, true);
+    // Opened on another device, where nobody is signed in to this account.
+    verifyToken = token;
+    show("confirm");
   }
 }
+$("confirm").onsubmit = (e) => {
+  e.preventDefault();
+  act(e.submitter, async () => {
+    await api("POST", "/api/verify-email", { token: verifyToken, password: e.target.elements.password.value });
+    e.target.reset();
+    setMode(false);
+    show("auth");
+    say("Email confirmed. Sign in to start.");
+  });
+};
+$("confirm").querySelector(".back").onclick = () => {
+  setMode(true);
+  show("auth");
+  say("Then someone else typed your email. Nothing happens unless you confirm. To use Hoarding yourself, create an account here, and it replaces theirs.");
+};
 $("reset").onsubmit = (e) => {
   e.preventDefault();
   act(e.submitter, async () => {

@@ -98,7 +98,7 @@ function choose(adverts, site, page, device, hour, model, { seen = {}, past, flo
 // value. The same sum as lift.work in api/internal/web/lift.go.
 function lift({ shown, shownBought, held, heldBought, spent }) {
   const p = shownBought / shown, q = heldBought / held;
-  // Holds for daily looks too. See liftMargin there.
+  // Holds for daily looks too. See margin in recommend.go.
   const v = (p * (1 - p)) / shown + (q * (1 - q)) / held, scale = 0.01 ** 2;
   const margin = Math.sqrt(((v * (v + scale)) / scale) * (2 * Math.log(1 / 0.05) + Math.log((v + scale) / v)));
   const [extra, low, high] = [p - q, p - q - margin, p - q + margin].map((x) => 100 * x);

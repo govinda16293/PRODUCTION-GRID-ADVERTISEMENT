@@ -116,7 +116,7 @@ pub struct Inventory {
 }
 
 impl Inventory {
-    pub fn new(pool: deadpool_postgres::Pool, model_path: PathBuf, shoppers: Signer) -> Self {
+    pub fn new(pool: deadpool_postgres::Pool, model_path: PathBuf, shoppers: Signer, most_histories: usize) -> Self {
         Self {
             pool,
             model_path,
@@ -125,7 +125,7 @@ impl Inventory {
             model: RwLock::new(Arc::new(None)),
             refreshed: AtomicI64::new(0),
             seen: Seen::default(),
-            histories: Histories::default(),
+            histories: Histories::new(most_histories),
         }
     }
 

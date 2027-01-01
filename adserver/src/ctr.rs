@@ -43,8 +43,8 @@ pub struct Ranker<'a> {
 
 pub struct Guess {
     pub ctr: f64,
-    /// True when the shopper's history changed the chance.
-    pub personal: bool,
+    /// The same without the shopper's history.
+    pub plain: f64,
 }
 
 impl Model {
@@ -73,6 +73,11 @@ impl Model {
 
     pub fn size(&self) -> usize {
         self.weights.len() + self.pairs.values().map(HashMap::len).sum::<usize>()
+    }
+
+    /// False for a model that training kept without shoppers' histories.
+    pub fn knows_histories(&self) -> bool {
+        self.pairs.keys().any(|k| k.starts_with("bought=") || k.starts_with("clicked=")) || self.weights.keys().any(|k| k.starts_with("passed="))
     }
 
     fn weight(&self, key: &str) -> f64 {
@@ -104,8 +109,9 @@ impl Ranker<'_> {
         if self.passed.iter().any(|c| c == campaign) {
             history += self.model.weight(&format!("passed={campaign}"));
         }
-        let z = self.base + self.model.weight(&format!("campaign={campaign}")) + self.here.map_or(0.0, of) + history;
-        Guess { ctr: (1.0 / (1.0 + (-z).exp())).clamp(0.0005, 0.5), personal: history != 0.0 }
+        let z = self.base + self.model.weight(&format!("campaign={campaign}")) + self.here.map_or(0.0, of);
+        let chance = |z: f64| (1.0 / (1.0 + (-z).exp())).clamp(0.0005, 0.5);
+        Guess { ctr: chance(z + history), plain: chance(z) }
     }
 }
 
@@ -144,7 +150,7 @@ mod tests {
             let past = Past { bought: k.bought.into_iter().collect(), clicked: k.clicked, passed: k.passed };
             let got = model.ranker(&k.slot, &k.device, k.hour, &past).guess(&k.campaign);
             assert!((got.ctr - k.ctr).abs() < 1e-9, "{} vs {}", got.ctr, k.ctr);
-            assert_eq!(got.personal, past != Past::default());
+            assert_eq!(got.ctr != got.plain, past != Past::default());
         }
     }
 

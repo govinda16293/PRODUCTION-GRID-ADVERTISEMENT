@@ -31,6 +31,9 @@ pub struct Ticket {
     /// The shopper agreed to recommendations.
     #[serde(rename = "g", default, skip_serializing_if = "std::ops::Not::not")]
     pub personal: bool,
+    /// Whether their history counted. Empty when they have none. See `App::history_pct`.
+    #[serde(rename = "hu", default, skip_serializing_if = "Option::is_none")]
+    pub history_used: Option<bool>,
     #[serde(rename = "o", default, skip_serializing_if = "Option::is_none")]
     pub order: Option<String>,
 }
@@ -91,9 +94,9 @@ impl Signer {
         format!("s{}", B64.encode(&m.finalize().into_bytes()[..16]))
     }
 
-    /// A fixed place from 0 to 99 for this shopper in this campaign's lift test.
-    pub fn bucket(&self, campaign: &str, shopper: &str) -> u8 {
-        let m = self.mac(format!("lift\n{campaign}\n{shopper}").as_bytes()).finalize().into_bytes();
+    /// A fixed place from 0 to 99 for this shopper in a test, such as a campaign's lift test.
+    pub fn bucket(&self, test: &str, shopper: &str) -> u8 {
+        let m = self.mac(format!("lift\n{test}\n{shopper}").as_bytes()).finalize().into_bytes();
         (u32::from_be_bytes([m[0], m[1], m[2], m[3]]) % 100) as u8
     }
 
@@ -121,6 +124,7 @@ mod tests {
             issued: 1000,
             shopper: Some("sabc".into()),
             personal: true,
+            history_used: Some(true),
             order: None,
         };
         let sealed = s.seal(&t);

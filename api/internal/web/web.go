@@ -118,6 +118,7 @@ func (a *App) Handler() http.Handler {
 	user("GET /api/reports", a.report)
 
 	admin("GET /api/admin/people", a.listAdmins)
+	admin("GET /api/admin/history-test", a.showHistoryTest)
 	admin("POST /api/admin/people", ownerOnly(a.addAdmin))
 	admin("DELETE /api/admin/people/{name}", ownerOnly(a.removeAdmin))
 	admin("POST /api/admin/publishers", a.createPublisher)

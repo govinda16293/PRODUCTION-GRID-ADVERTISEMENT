@@ -1124,6 +1124,32 @@ func TestPlatform(t *testing.T) {
 			from impressions where slot_id = $1 and campaign_id = $2`, shopSlot, lampID).Scan(&known, &unnamed); err != nil || known != 0 || unnamed != 1 {
 			t.Fatal("an open ad brought a forgotten shopper back", known, unnamed, err)
 		}
+
+		// With this secret, 65 is in the half whose history is used, and 66 is not.
+		var ads []*adResult
+		for _, n := range []int{65, 66} {
+			a := adFor(t, shopSlot, done, who(n, true), phone)
+			if a == nil || a.Title != "Assam tea" {
+				t.Fatal("wanted the tea ad first", a)
+			}
+			get(t, a.ImpressionURL, fmt.Sprintf("203.0.113.%d", n), phone)
+			ads = append(ads, a)
+		}
+		time.Sleep(4 * time.Second)
+		for i, a := range ads {
+			get(t, a.ClickURL, fmt.Sprintf("203.0.113.%d", 65+i), phone)
+		}
+		eventually(t, 10*time.Second, "history for one half", func() bool { return title(65, true) == "Brass lamp" })
+		if got := title(66, true); got != "Assam tea" {
+			t.Error("history was used for the other half:", got)
+		}
+		for _, n := range []int{65, 66} {
+			get(t, adFor(t, shopSlot, done, who(n, true), phone).ImpressionURL, fmt.Sprintf("203.0.113.%d", n), phone)
+		}
+		test := nobody.call(200, "GET", apiURL+"/api/admin/history-test", nil, "Authorization", "Bearer admin")
+		if on, off := test["on"].(obj), test["off"].(obj); on["views"] != 1.0 || off["views"] != 1.0 || test["numbers"].([]any)[0].(obj)["verdict"] != "too_early" {
+			t.Error("the history test counts:", test)
+		}
 		model("")
 		mira.call(200, "POST", apiURL+"/api/campaigns/"+lampID+"/status", obj{"status": "paused"})
 	})

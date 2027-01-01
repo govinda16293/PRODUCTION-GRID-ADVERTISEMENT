@@ -105,16 +105,6 @@ type lift struct {
 // shoppers. The range is tightest for lifts near it, and right for any.
 const liftScale = 0.01
 
-// liftMargin is how far the true difference may be from the measured one. The
-// usual 1.96 standard errors hold for one look on a day chosen beforehand. People
-// look every day and stop when they like the answer, which finds a difference
-// that is not there far more often than 5 times out of 100. This is the margin of
-// a mixture sequential probability ratio test, which holds for all looks together.
-func liftMargin(variance float64) float64 {
-	const scale = liftScale * liftScale
-	return math.Sqrt(variance * (variance + scale) / scale * (2*math.Log(1/0.05) + math.Log((variance+scale)/variance)))
-}
-
 // work fills in the results. The range needs a few buyers and non-buyers in each
 // group to be any good.
 func (l *lift) work() {
@@ -128,17 +118,12 @@ func (l *lift) work() {
 		l.Low, l.High = -100, 100
 		return
 	}
-	margin := liftMargin(p*(1-p)/float64(l.Shown) + q*(1-q)/float64(l.Held))
-	l.Low, l.High = 100*(p-q-margin), 100*(p-q+margin)
-	switch {
-	case l.Low > 0:
-		l.Verdict = "more"
+	m := margin(p*(1-p)/float64(l.Shown)+q*(1-q)/float64(l.Held), liftScale)
+	l.Low, l.High = 100*(p-q-m), 100*(p-q+m)
+	l.Verdict = verdict(l.Low, l.High)
+	if l.Verdict == "more" {
 		cost := int64(math.Round(float64(l.SpentPaise) / l.ExtraBuyers))
 		l.PaisePerExtraSale = &cost
-	case l.High < 0:
-		l.Verdict = "fewer"
-	default:
-		l.Verdict = "no_difference_seen"
 	}
 }
 

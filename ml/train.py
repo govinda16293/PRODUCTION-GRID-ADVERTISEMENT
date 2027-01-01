@@ -6,7 +6,8 @@ clicked, and which ads suit a shopper, given what they bought and clicked before
 The newest fifth of the impressions is held back for checking. Two models are
 trained, with and without shoppers' histories. The one with histories is used
 only if it predicts the held-back views better, and nothing is written unless
-the choice also beats the plain average click rate.
+the choice also beats the plain average click rate. The report also says whether
+it beats counting: the click rate so far of each ad in each shop on each device.
 """
 
 import argparse
@@ -32,6 +33,8 @@ MIN_SHOPPERS = 20
 # after 100 days, so this plus --days should stay below that.
 HISTORY_DAYS = 60
 MAX_VIEWS = 50
+# How many views of its own a group needs to count as much as the group around it.
+LEAN = 20
 
 
 class View(NamedTuple):
@@ -120,6 +123,28 @@ def fit(X, y):
     return vec, LogisticRegression(alpha=10, max_iter=3000).fit(vec.fit_transform(X), y)
 
 
+def counted(seen, clicked, views):
+    """The click rate of each ad, in its shop, on its device, from past views.
+
+    A group with few views stays close to the group around it: the ad in this
+    shop leans on the ad everywhere, and that on the average of all ads.
+    """
+    groups = [lambda v: (), lambda v: (v.campaign,), lambda v: (v.campaign, v.slot), lambda v: (v.campaign, v.slot, v.device)]
+    counts = [defaultdict(lambda: [0, 0]) for _ in groups]
+    for v, c in zip(seen, clicked):
+        for count, key in zip(counts, groups):
+            count[key(v)][0] += c
+            count[key(v)][1] += 1
+    out = []
+    for v in views:
+        rate = 0.5
+        for count, key, lean in zip(counts, groups, (1, LEAN, LEAN, LEAN)):
+            clicks, n = count.get(key(v), (0, 0))
+            rate = (clicks + lean * rate) / (n + lean)
+        out.append(rate)
+    return np.array(out)
+
+
 def loss(y, p):
     return float(log_loss(y, p, labels=[0, 1]))
 
@@ -141,6 +166,7 @@ def train(views, since=0.0):
     if y[:cut].sum() == 0 or y[cut:].sum() == 0:
         return None, report | {"result": "no clicks in one of the two periods"}
     average = loss(y[cut:], np.full(len(y) - cut, y[:cut].mean()))
+    counting = loss(y[cut:], counted(views[:cut], y[:cut], views[cut:]))
     losses = {}
     for personal in (False, True):
         vec, clf = fit(rows(views[:cut], past[:cut], personal), y[:cut])
@@ -149,8 +175,11 @@ def train(views, since=0.0):
                 for v, p in zip(views[cut:], past[cut:])]
         losses[personal] = loss(y[cut:], clf.predict_proba(vec.transform(held))[:, 1])
     personal = losses[True] < losses[False]
-    report |= {"average_log_loss": average, "log_loss_without_history": losses[False], "log_loss_with_history": losses[True],
+    report |= {"average_log_loss": average, "counting_log_loss": counting, "log_loss_without_history": losses[False], "log_loss_with_history": losses[True],
                "recommendations": personal}
+    # A model that only ties with counting is still saved: without one, the ad
+    # server treats all ads alike, which is worse than either.
+    report["beats_counting"] = losses[personal] < counting
     if losses[personal] >= average:
         return None, report | {"result": "no better than the average click rate, so not saved"}
 

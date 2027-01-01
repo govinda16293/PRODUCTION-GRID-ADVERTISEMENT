@@ -172,19 +172,18 @@ footer { padding-top: 56px; padding-bottom: 48px; }
 </section>
 
 <section>
-  <h2>Next to the ad network Razorpay described</h2>
-  <p>Razorpay's engineers wrote about <a href="https://engineering.razorpay.com/inside-razorpays-ad-network-from-offline-campaigns-to-real-time-ad-serving-ad64dcb8599c">how their ad network works</a> in November 2026. This compares that article with what runs here. The real network may do more than the article says.</p>
+  <h2>Choices, and what they cost</h2>
+  <p>Razorpay runs a real ad network, and its engineers wrote about <a href="https://engineering.razorpay.com/inside-razorpays-ad-network-from-offline-campaigns-to-real-time-ad-serving-ad64dcb8599c">how it works</a>. This is a study of the same problem.</p>
   <table class="compare">
-    <thead><tr><th></th><th>Razorpay's article</th><th>Hoarding</th></tr></thead>
+    <thead><tr><th></th><th>What it does</th><th>What that costs</th></tr></thead>
     <tbody>
-      <tr><th>Choosing the ad</th><td data-who="Razorpay's article">Priority and randomisation. Click performance is on the roadmap.</td><td data-who="Hoarding">Bid × predicted click rate, using past orders of shoppers who agreed. New ads get 5% of requests, so none is starved.</td></tr>
-      <tr><th>Price</th><td data-who="Razorpay's article">No bidding, by choice. The article does not say how prices are set.</td><td data-who="Hoarding">Second-price auction. The winner pays just enough to beat the next brand.</td></tr>
-      <tr><th>Extra sales</th><td data-who="Razorpay's article">Attribution of views and clicks. Holding ads back is not mentioned.</td><td data-who="Hoarding">Holds ads back from some shoppers and reports extra buyers with a likely range.</td></tr>
-      <tr><th>Joining</th><td data-who="Razorpay's article">Set up by Razorpay's team. Self-serve is on the roadmap.</td><td data-who="Hoarding">Brands and shops both join by themselves. Shops prove their domain through DNS.</td></tr>
-      <tr><th>Ad review</th><td data-who="Razorpay's article">Every campaign is reviewed. The article does not say how.</td><td data-who="Hoarding">Regex rules in English and Hindi decide at once and send doubtful ads to a person.</td></tr>
-      <tr><th>Rewards, daily limits, pacing, brand blocking</th><td data-who="Razorpay's article">Yes</td><td data-who="Hoarding">Yes</td></tr>
-      <tr><th>Speed</th><td data-who="Razorpay's article">Over 4,000 requests a second in production, tested to 12,000.</td><td data-who="Hoarding">About 9,100 a second in a test on one 4-core machine with 1,000 regex campaigns, or 7,700 when every shopper has a history.</td></tr>
-      <tr><th>Real traffic</th><td data-who="Razorpay's article">Live with several publishers, with targeting from payment data.</td><td data-who="Hoarding">None yet. The recommendations have learned only from made-up orders. Razorpay is well ahead here.</td></tr>
+      <tr><th>Choosing the ad</th><td data-who="What it does">Bid × predicted click rate, in a second-price auction. New ads get 5% of requests, so none is starved.</td><td data-who="What that costs">With few brands the winner often pays the lowest price, and shops earn less.</td></tr>
+      <tr><th>Extra sales</th><td data-who="What it does">The ad is held back from some shoppers, and buyers in the two groups are compared, with a likely range.</td><td data-who="What that costs">The brand gives up some sales while it finds out.</td></tr>
+      <tr><th>Money</th><td data-who="What it does">One database transaction charges a click, so wallets and ledger always agree.</td><td data-who="What that costs">Clicks for one brand go through one at a time. At a large scale budgets would be split between servers.</td></tr>
+      <tr><th>Past orders</th><td data-who="What it does">Used only when the shop signs that the shopper agreed.</td><td data-who="What that costs">Each ad server keeps recent histories in memory. At a large scale they belong in a shared store.</td></tr>
+      <tr><th>Ad review</th><td data-who="What it does">Regex rules in English and Hindi decide at once and send doubtful ads to a person.</td><td data-who="What that costs">Regex knows words, not meaning.</td></tr>
+      <tr><th>Fake clicks</th><td data-who="What it does">Earnings wait seven days, new shops have a daily limit, and a shop with far too many clicks is put on hold.</td><td data-who="What that costs">It stops the cheap kind of fraud, not someone with many real phones.</td></tr>
+      <tr><th>Real traffic</th><td data-who="What it does">None yet. Everything here is made up.</td><td data-who="What that costs">Whether the recommendations help real shoppers is not known.</td></tr>
     </tbody>
   </table>
 </section>
@@ -193,7 +192,7 @@ footer { padding-top: 56px; padding-bottom: 48px; }
   <h2>What runs behind it</h2>
   <p>This page is a copy of the rules that runs in your browser. The full platform is a separate working system, tested end to end with a stand-in for Razorpay's payment API.</p>
   <div class="parts">
-    <div><h3>Ad server in Rust</h3><p>Checks every campaign's patterns in one pass, runs the auction and records clicks. In the load test, 99% of ad requests were answered within 10 ms.</p></div>
+    <div><h3>Ad server in Rust</h3><p>Checks every campaign's patterns in one pass, runs the auction and records clicks. In the speed test, 99% of ads were chosen within 11 ms.</p></div>
     <div><h3>Accounts and money in Go</h3><p>Top-ups through Razorpay Checkout, refunds, GST receipts, ad review and the pages where brands and shops run things themselves. Every paisa goes through a ledger.</p></div>
     <div><h3>Recommendations in Python</h3><p>Learns from past orders, views and clicks which ad suits which shopper. The chances on this page come from a model trained on the made-up traffic above.</p></div>
   </div>
@@ -205,123 +204,123 @@ footer { padding-top: 56px; padding-bottom: 48px; }
 {
 // Made-up data from api/cmd/demoseed, and the click model that ml/train.py learned from it.
 const DATA = {
- "views": 22855,
- "clicks": 1214,
- "free": 125,
- "spent": 1068487,
- "owners": 747401,
+ "views": 23153,
+ "clicks": 1246,
+ "free": 119,
+ "spent": 1094194,
+ "owners": 765379,
  "days": [
   [
    1,
-   63159
+   55360
   ],
   [
    2,
-   73275
+   61381
   ],
   [
    3,
-   59196
+   82071
   ],
   [
    4,
-   74113
+   67454
   ],
   [
    5,
-   70101
+   69058
   ],
   [
    6,
-   56789
+   74436
   ],
   [
    7,
-   80402
+   80417
   ],
   [
    8,
-   82321
+   71787
   ],
   [
    9,
-   88950
+   81143
   ],
   [
    10,
-   75418
+   94467
   ],
   [
    11,
-   79405
+   87518
   ],
   [
    12,
-   95118
+   97989
   ],
   [
    13,
-   83729
+   79409
   ],
   [
    14,
-   86511
+   91704
   ]
  ],
  "ads": [
   [
    "Chai Baksa",
-   11823,
-   744,
-   474543
+   11997,
+   757,
+   485158
   ],
   [
    "Gully Kicks",
-   624,
-   25,
-   34813
+   626,
+   26,
+   37792
   ],
   [
    "Khel Ghar",
-   3768,
-   226,
-   254650
+   3864,
+   241,
+   271723
   ],
   [
    "Mitti Diya",
-   2223,
-   96,
-   77543
+   2258,
+   122,
+   99580
   ],
   [
    "Pustak Adda",
-   951,
-   40,
-   24216
+   878,
+   24,
+   14142
   ],
   [
    "Safar Bags",
-   3466,
-   83,
-   202722
+   3530,
+   76,
+   185799
   ]
  ],
  "lift": [
   {
    "shop": "Chai Baksa",
-   "shown": 3354,
-   "shownBought": 181,
-   "held": 867,
-   "heldBought": 29,
-   "spent": 473801
+   "shown": 3384,
+   "shownBought": 259,
+   "held": 861,
+   "heldBought": 27,
+   "spent": 482353
   },
   {
    "shop": "Safar Bags",
-   "shown": 1941,
-   "shownBought": 58,
-   "held": 495,
-   "heldBought": 13,
-   "spent": 187447
+   "shown": 1978,
+   "shownBought": 54,
+   "held": 530,
+   "heldBought": 18,
+   "spent": 164868
   }
  ],
  "adverts": [
@@ -451,7 +450,7 @@ const DATA = {
   }
  ]
 };
-const MODEL = {"version":2,"intercept":-3.43184,"weights":{"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>1d0f9ac9-2063-5548-8a30-5247c61916ec":0.22262,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.04246,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.4341,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.30851,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.19811,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.10726,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.20817,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.18769,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.50954,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.31577,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.19728,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.16798,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.24685,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.18513,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.30496,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.04765,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.06247,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>c9b715d9-fb09-5017-be3d-8a66c65712bb":0.24273,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.37478,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.06591,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.26205,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.12056,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.07433,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.07961,"campaign=1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.02379,"campaign=60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.00231,"campaign=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.14282,"campaign=9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.09979,"campaign=bdb9aede-0521-52b3-be3d-e72a4b56372c":0.2819,"campaign=c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.44373,"clicked=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e>1d0f9ac9-2063-5548-8a30-5247c61916ec":0.10265,"clicked=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.07712,"clicked=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.07048,"clicked=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.10649,"clicked=9afa4770-34d8-53ab-8ef8-f6e3dde965f7>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.00807,"clicked=9afa4770-34d8-53ab-8ef8-f6e3dde965f7>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.19998,"clicked=9afa4770-34d8-53ab-8ef8-f6e3dde965f7>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.00928,"clicked=9afa4770-34d8-53ab-8ef8-f6e3dde965f7>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.09612,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.09783,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.1272,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.03177,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.05054,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.19306,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.14328,"clicked=c9b715d9-fb09-5017-be3d-8a66c65712bb>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.1947,"clicked=c9b715d9-fb09-5017-be3d-8a66c65712bb>c9b715d9-fb09-5017-be3d-8a66c65712bb":0.16156,"device=desktop":-0.67939,"device=mobile":0.53448,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.02379,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.0565,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.14282,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.12166,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.10258,"here=15a1de3e-2087-589a-a615-ca262a4b2c5e>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.18738,"here=15a1de3e-2087-589a-a615-ca262a4b2c5e>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.01592,"here=15a1de3e-2087-589a-a615-ca262a4b2c5e>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.24424,"here=15a1de3e-2087-589a-a615-ca262a4b2c5e>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.49768,"here=1f22723c-e0d6-562d-904c-5e2b48960f2e>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.0646,"here=1f22723c-e0d6-562d-904c-5e2b48960f2e>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.18926,"here=1f22723c-e0d6-562d-904c-5e2b48960f2e>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.03407,"here=1f22723c-e0d6-562d-904c-5e2b48960f2e>c9b715d9-fb09-5017-be3d-8a66c65712bb":0.15653,"here=e8ca7a1e-2017-5e63-987e-8dba23f86688>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.18159,"here=e8ca7a1e-2017-5e63-987e-8dba23f86688>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.10539,"here=e8ca7a1e-2017-5e63-987e-8dba23f86688>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.19339,"hour=0":-0.12248,"hour=1":0.03515,"hour=10":0.00667,"hour=11":-0.10917,"hour=12":0.05386,"hour=13":0.0458,"hour=14":-0.24664,"hour=15":-0.0571,"hour=16":-0.10993,"hour=17":0.06734,"hour=18":0.08659,"hour=19":0.12539,"hour=2":-0.36174,"hour=20":0.01807,"hour=21":0.34257,"hour=22":0.04237,"hour=23":-0.12056,"hour=3":-0.15397,"hour=4":0.09539,"hour=5":0.21181,"hour=6":-0.13536,"hour=7":0.01659,"hour=8":0.07676,"hour=9":0.04771,"passed=1d0f9ac9-2063-5548-8a30-5247c61916ec":0.07864,"passed=60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.3081,"passed=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.00756,"passed=9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.02186,"passed=bdb9aede-0521-52b3-be3d-e72a4b56372c":0.00626,"passed=c9b715d9-fb09-5017-be3d-8a66c65712bb":0.0123,"slot=126daeb0-7ce7-58e0-8e82-803cefb57b95":-0.04871,"slot=15a1de3e-2087-589a-a615-ca262a4b2c5e":-0.08198,"slot=1f22723c-e0d6-562d-904c-5e2b48960f2e":-0.1314,"slot=e8ca7a1e-2017-5e63-987e-8dba23f86688":0.11719}};
+const MODEL = {"version":2,"intercept":-3.46256,"weights":{"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>1d0f9ac9-2063-5548-8a30-5247c61916ec":0.20431,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.00815,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.24085,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.43479,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.18749,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.22361,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.23151,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.24203,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.49224,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.21766,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.18742,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.2112,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.19268,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.02218,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.08542,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.02652,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.06637,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>c9b715d9-fb09-5017-be3d-8a66c65712bb":0.39046,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.03403,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.12433,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.30859,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.41354,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.20321,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.35012,"campaign=1d0f9ac9-2063-5548-8a30-5247c61916ec":0.01412,"campaign=60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.27768,"campaign=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.20509,"campaign=9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.01551,"campaign=bdb9aede-0521-52b3-be3d-e72a4b56372c":0.32326,"campaign=c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.42174,"clicked=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.14147,"clicked=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.16914,"clicked=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.04348,"clicked=9afa4770-34d8-53ab-8ef8-f6e3dde965f7>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.08357,"clicked=9afa4770-34d8-53ab-8ef8-f6e3dde965f7>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.07648,"clicked=9afa4770-34d8-53ab-8ef8-f6e3dde965f7>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.09249,"clicked=9afa4770-34d8-53ab-8ef8-f6e3dde965f7>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.08147,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.00343,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.06366,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.37532,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.10549,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.0984,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.22172,"clicked=c9b715d9-fb09-5017-be3d-8a66c65712bb>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.08015,"clicked=c9b715d9-fb09-5017-be3d-8a66c65712bb>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.14451,"clicked=c9b715d9-fb09-5017-be3d-8a66c65712bb>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.02576,"device=desktop":-0.63286,"device=mobile":0.49142,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>1d0f9ac9-2063-5548-8a30-5247c61916ec":0.01412,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.07038,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.20509,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.03059,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.19439,"here=15a1de3e-2087-589a-a615-ca262a4b2c5e>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.07107,"here=15a1de3e-2087-589a-a615-ca262a4b2c5e>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.05013,"here=15a1de3e-2087-589a-a615-ca262a4b2c5e>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.24451,"here=15a1de3e-2087-589a-a615-ca262a4b2c5e>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.44046,"here=1f22723c-e0d6-562d-904c-5e2b48960f2e>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.15669,"here=1f22723c-e0d6-562d-904c-5e2b48960f2e>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.17034,"here=1f22723c-e0d6-562d-904c-5e2b48960f2e>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.0331,"here=1f22723c-e0d6-562d-904c-5e2b48960f2e>c9b715d9-fb09-5017-be3d-8a66c65712bb":0.21311,"here=e8ca7a1e-2017-5e63-987e-8dba23f86688>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.12169,"here=e8ca7a1e-2017-5e63-987e-8dba23f86688>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.13573,"here=e8ca7a1e-2017-5e63-987e-8dba23f86688>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.14243,"hour=0":-0.14973,"hour=1":-0.21179,"hour=10":0.13017,"hour=11":-0.05819,"hour=12":0.0028,"hour=13":-0.04293,"hour=14":-0.04442,"hour=15":-0.15989,"hour=16":-0.02806,"hour=17":0.03398,"hour=18":0.02706,"hour=19":0.1827,"hour=2":-0.10381,"hour=20":0.04677,"hour=21":-0.03889,"hour=22":-0.09184,"hour=23":0.06785,"hour=3":0.2037,"hour=4":0.09701,"hour=5":0.09188,"hour=6":-0.20833,"hour=7":-0.2154,"hour=8":0.22672,"hour=9":0.1012,"passed=1d0f9ac9-2063-5548-8a30-5247c61916ec":0.13317,"passed=60f39dc2-bdea-58e0-be1f-5223978b94b2":0.14628,"passed=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.17648,"passed=9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.08056,"passed=bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.02151,"passed=c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.0903,"slot=126daeb0-7ce7-58e0-8e82-803cefb57b95":-0.07615,"slot=15a1de3e-2087-589a-a615-ca262a4b2c5e":-0.07475,"slot=1f22723c-e0d6-562d-904c-5e2b48960f2e":-0.14701,"slot=e8ca7a1e-2017-5e63-987e-8dba23f86688":0.15648}};
 
 
 // Browser copies of the platform's rules, so the demo needs no server. The real
@@ -466,6 +465,23 @@ const COPY_RULES = [
   [/पैस[ाे]\s*(?:डबल|दोगुन[ाे])/, "rejected", "Promises to double money"],
   [/(?:गारंटीड|गारंटी|पक्का)\s*(?:रिटर्न|मुनाफ़?ा|कमाई)/, "rejected", "Promises guaranteed returns"],
   [/सट्टा|मटका|जुआ/, "rejected", "Advertises gambling"],
+  [/\bk[\s.]*y[\s.]*c\b[^.!?\n]{0,40}\b(?:expir\w*|suspend\w*|block\w*|deactivat\w*|khatam|band)\b/i, "rejected", "Warns about KYC like a fake bank message"],
+  [/\b(?:account|khata|card|sim|number|upi)\s+(?:\w+\s+){0,3}(?:block\w*|suspend\w*|deactivat\w*|band\s+ho)\b/i, "rejected", "Threatens to block an account like a fake bank message"],
+  [/\b(?:share|send|tell|enter|batao|bhej\w*|daal\w*)\s+(?:\w+\s+){0,3}(?:otp|cvv|pin|password)\b/i, "rejected", "Asks for an OTP, PIN or password"],
+  [/\b(?:loan|credit)s?\b[^.!?\n]{0,40}\b(?:(?:no|without|bina)\s+(?:cibil|documents?|papers?|credit\s+check|kagaz)|bad\s+credit)\b|\b(?:no|without|bina)\s+(?:cibil|documents?|credit\s+check)\b[^.!?\n]{0,30}\bloans?\b/i, "rejected", "Offers a loan without checks"],
+  [/\b(?:you(?:\s+have|\'ve)?\s+won|lottery|lucky\s+draw|claim\s+your\s+prize|aap\s+jeet)\b/i, "rejected", "Says that people won something"],
+  [/\b(?:rummy|poker|teen\s*patti|fantasy\s+(?:cricket|league|team)s?|real\s+money\s+games?)\b/i, "rejected", "Advertises games for real money"],
+  [/\b(?:whisk(?:e)?y|vodka|beer|liquor|daaru|gutkha|pan\s*masala|cigarettes?|tobacco|hookah|vapes?|e-?cigarettes?)\b/i, "rejected", "Advertises alcohol or tobacco"],
+  [/\b(?:cures?|ilaaj|treats?)\s+(?:\w+\s+){0,2}(?:cancer|diabetes|sugar|asthma|baldness|impotence|arthritis|covid)\b/i, "rejected", "Makes a medical cure claim"],
+  [/केवाईसी|(?:खाता|कार्ड|सिम)\s*(?:\S+\s+){0,2}(?:बंद|ब्लॉक)/i, "rejected", "Warns about KYC or a blocked account like a fake bank message"],
+  [/लॉटरी|इनाम\s*जीत|रम्मी|तीन\s*पत्ती/i, "rejected", "Advertises gambling"],
+  [/शराब|गुटखा|सिगरेट|तंबाकू|तम्बाकू/i, "rejected", "Advertises alcohol or tobacco"],
+  [/\b(?:e?-?k[\s.]*y[\s.]*c|aadhaa?r|pan\s+card)\b/i, "pending", "Mentions KYC or an identity document"],
+  [/\bloans?\b|\bcredit\s+cards?\b|\budhaar?\b|लोन|कर्ज़?/i, "pending", "Offers credit, so a person checks the lender"],
+  [/\b(?:crypto\w*|bitcoin|forex|binary\s+options?|stock\s+tips?|multibagger|trading\s+(?:app|course|tips?|signals?)|sip|mutual\s+funds?|invest\w*)\b|निवेश/i, "pending", "Offers an investment"],
+  [/\b(?:earn|kamao|kamaye\w*)\s+(?:\w+\s+){0,2}(?:₹|rs\.?|inr)?\s*\d|\bwork\s+from\s+home\b|घर\s*बैठे\s*कमा/i, "pending", "Promises income"],
+  [/\b(?:weight\s+loss|lose\s+\d+\s*kgs?|sex\w*|viagra|abortion|fairness)\b/i, "pending", "Makes a health or body claim"],
+  [/\b(?:rbi|reserve\s+bank|uidai|income\s+tax\s+department|police|govt|government)\b|सरकारी/i, "pending", "Speaks for the government"],
   [/(?:^|\D)(?:\+?91[\s-]?|0)?[6-9]\d{4}[\s-]?\d{5}(?:\D|$)/, "pending", "Contains a phone number"],
   [/[!?]{2,}/, "pending", "Repeats punctuation"],
   [/\b[A-Z]{4,}(?:\s+[A-Z]{3,}){2,}\b/, "pending", "Mostly written in capitals"],
@@ -537,8 +553,10 @@ function choose(adverts, site, page, device, hour, model, { seen = {}, past, flo
 // value. The same sum as lift.work in api/internal/web/lift.go.
 function lift({ shown, shownBought, held, heldBought, spent }) {
   const p = shownBought / shown, q = heldBought / held;
-  const se = Math.sqrt((p * (1 - p)) / shown + (q * (1 - q)) / held);
-  const [extra, low, high] = [p - q, p - q - 1.96 * se, p - q + 1.96 * se].map((x) => 100 * x);
+  // Holds for daily looks too. See margin in recommend.go.
+  const v = (p * (1 - p)) / shown + (q * (1 - q)) / held, scale = 0.01 ** 2;
+  const margin = Math.sqrt(((v * (v + scale)) / scale) * (2 * Math.log(1 / 0.05) + Math.log((v + scale) / v)));
+  const [extra, low, high] = [p - q, p - q - margin, p - q + margin].map((x) => 100 * x);
   const early = Math.min(shownBought, heldBought, shown - shownBought, held - heldBought) < 10;
   const verdict = early ? "too_early" : low > 0 ? "more" : high < 0 ? "fewer" : "no_difference_seen";
   return { p, q, extra, low, high, verdict, cost: spent / ((p - q) * shown) };

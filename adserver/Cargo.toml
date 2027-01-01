@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 axum = "0.8"
 base64 = "0.22"
 deadpool-postgres = { version = "0.15", features = ["rt_tokio_1"] }

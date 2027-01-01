@@ -1,5 +1,6 @@
-//! Signed tickets that tie an impression and a click to the auction they came from.
+//! Sealed tickets that tie an impression and a click to the auction they came from.
 
+use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
@@ -48,16 +49,29 @@ impl Signer {
         m
     }
 
+    /// Each ticket has a key of its own, made from a random id that goes with it.
+    /// So the nonce can stay the same, and no key ever seals two tickets.
+    fn ticket_key(&self, salt: &[u8]) -> (LessSafeKey, Nonce) {
+        let key = self.mac(&[b"ticket\n", salt].concat()).finalize().into_bytes();
+        let key = UnboundKey::new(&AES_256_GCM, &key).expect("SHA-256 has the length of the key");
+        (LessSafeKey::new(key), Nonce::assume_unique_for_key([0; 12]))
+    }
+
+    /// Nobody else can read or change a sealed ticket. It holds what the brand
+    /// pays and our id for the shopper.
     pub fn seal(&self, ticket: &Ticket) -> String {
-        let body = B64.encode(serde_json::to_vec(ticket).expect("ticket is plain data"));
-        let sig = B64.encode(self.mac(body.as_bytes()).finalize().into_bytes());
-        format!("{body}.{sig}")
+        let salt = Uuid::new_v4().into_bytes();
+        let (key, nonce) = self.ticket_key(&salt);
+        let mut body = serde_json::to_vec(ticket).expect("ticket is plain data");
+        key.seal_in_place_append_tag(nonce, Aad::empty(), &mut body).expect("a ticket is short");
+        B64.encode([&salt[..], &body].concat())
     }
 
     pub fn open(&self, sealed: &str, now: i64) -> Option<Ticket> {
-        let (body, sig) = sealed.split_once('.')?;
-        self.mac(body.as_bytes()).verify_slice(&B64.decode(sig).ok()?).ok()?;
-        let t: Ticket = serde_json::from_slice(&B64.decode(body).ok()?).ok()?;
+        let mut raw = B64.decode(sealed).ok()?;
+        let (salt, body) = raw.split_at_mut_checked(16)?;
+        let (key, nonce) = self.ticket_key(salt);
+        let t: Ticket = serde_json::from_slice(key.open_in_place(nonce, Aad::empty(), body).ok()?).ok()?;
         (now - t.issued <= LIFE_SECONDS).then_some(t)
     }
 
@@ -113,10 +127,17 @@ mod tests {
         assert_eq!(s.open(&sealed, 1000), Some(t.clone()));
         assert_eq!(s.open(&sealed, 1001 + LIFE_SECONDS), None);
         assert_eq!(Signer::new("other").open(&sealed, 1000), None);
-        let forged = s.seal(&Ticket { price_paise: 1, ..t });
-        let mixed = format!("{}.{}", forged.split_once('.').unwrap().0, sealed.split_once('.').unwrap().1);
-        assert_eq!(s.open(&mixed, 1000), None);
-        assert_eq!(s.open("garbage", 1000), None);
+        assert_ne!(s.seal(&t), sealed, "two tickets share a key");
+        let raw = B64.decode(&sealed).unwrap();
+        assert!(!raw.windows(4).any(|w| w == b"sabc"), "the shopper can be read");
+        for i in 0..raw.len() {
+            let mut changed = raw.clone();
+            changed[i] ^= 1;
+            assert_eq!(s.open(&B64.encode(changed), 1000), None);
+        }
+        for junk in ["", "garbage", &sealed[..20]] {
+            assert_eq!(s.open(junk, 1000), None);
+        }
     }
 
     /// The Go API runs the same file, so sales match the people who saw an ad.

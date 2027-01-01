@@ -94,6 +94,16 @@ const LEARNING_VIEWS: i64 = 500;
 
 type Patterns = (Vec<String>, Vec<String>);
 
+/// What is known about patterns from the last reading, so that only new ones
+/// are compiled. None and false mean that they are bad.
+#[derive(Default)]
+struct Compiled {
+    sites: HashMap<Vec<String>, Option<Arc<Targeting>>>,
+    /// Campaigns use the shared book. Keeping each one's own compiled patterns
+    /// as well would take most of the memory.
+    campaigns: HashMap<Patterns, bool>,
+}
+
 pub struct Inventory {
     pool: deadpool_postgres::Pool,
     model_path: PathBuf,
@@ -135,7 +145,7 @@ impl Inventory {
     /// Keeps the last good copy when the database cannot be reached. Charges are
     /// still checked in the database, so an old copy cannot overspend a wallet.
     pub async fn refresh_forever(&self) {
-        let mut compiled: HashMap<Patterns, Option<Arc<Targeting>>> = HashMap::new();
+        let mut compiled = Compiled::default();
         let mut model_seen: Option<SystemTime> = None;
         let mut learning = HashSet::new();
         let (mut views_read_to, mut round) = (0, 0_u64);
@@ -199,20 +209,13 @@ impl Inventory {
 
     async fn load(
         &self,
-        compiled: &mut HashMap<Patterns, Option<Arc<Targeting>>>,
+        compiled: &mut Compiled,
         learning: &HashSet<Uuid>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let db = self.pool.get().await?;
-        let mut still_used = HashMap::new();
-        let mut targeting = |what: &str, id: Uuid, patterns: Patterns| {
-            let found = compiled.get(&patterns).cloned().unwrap_or_else(|| {
-                Targeting::new(&patterns.0, &patterns.1)
-                    .map(Arc::new)
-                    .inspect_err(|e| tracing::error!("{what} {id} is left out, bad pattern: {e}"))
-                    .ok()
-            });
-            still_used.insert(patterns, found.clone());
-            found
+        let mut still_used = Compiled::default();
+        let compile = |what: &str, id: Uuid, include: &[String], exclude: &[String]| {
+            Targeting::new(include, exclude).inspect_err(|e| tracing::error!("{what} {id} is left out, bad pattern: {e}")).ok()
         };
 
         let mut brands: HashMap<Uuid, (HashSet<String>, HashSet<String>)> = HashMap::new();
@@ -228,7 +231,10 @@ impl Inventory {
             .await?
         {
             let id: Uuid = r.get(0);
-            if let Some(blocked) = targeting("ad space", id, (vec![], r.get(3))) {
+            let patterns: Vec<String> = r.get(3);
+            let blocked = compiled.sites.get(&patterns).cloned().unwrap_or_else(|| compile("ad space", id, &[], &patterns).map(Arc::new));
+            still_used.sites.insert(patterns, blocked.clone());
+            if let Some(blocked) = blocked {
                 let shop: Uuid = r.get(6);
                 let (allowed, refused) = brands.get(&shop).cloned().unwrap_or_default();
                 slots.insert(id, Slot {
@@ -267,7 +273,10 @@ impl Inventory {
         let (mut all, mut known) = (vec![], HashSet::new());
         for r in rows {
             let patterns: Patterns = (r.get(7), r.get(8));
-            if targeting("campaign", r.get(0), patterns.clone()).is_none() {
+            let good_patterns = compiled.campaigns.get(&patterns).copied()
+                .unwrap_or_else(|| compile("campaign", r.get(0), &patterns.0, &patterns.1).is_some());
+            still_used.campaigns.insert(patterns.clone(), good_patterns);
+            if !good_patterns {
                 continue;
             }
             for p in patterns.0.iter().chain(&patterns.1) {

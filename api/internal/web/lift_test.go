@@ -15,6 +15,10 @@ func TestShopperContract(t *testing.T) {
 	var f struct {
 		Secret string
 		Cases  []struct{ Shopper, Hash string }
+		Token  struct {
+			Shop, Key string
+			Version   int
+		} `json:"shop_token"`
 	}
 	if err := json.Unmarshal(b, &f); err != nil || len(f.Cases) == 0 {
 		t.Fatal(err)
@@ -23,6 +27,9 @@ func TestShopperContract(t *testing.T) {
 		if got := hashShopper(f.Secret, c.Shopper); got != c.Hash {
 			t.Errorf("%s: got %s, want %s", c.Shopper, got, c.Hash)
 		}
+	}
+	if got := shopKey(f.Secret, f.Token.Shop, f.Token.Version); got != f.Token.Key {
+		t.Errorf("shop key: got %s, want %s", got, f.Token.Key)
 	}
 }
 

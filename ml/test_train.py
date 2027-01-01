@@ -90,6 +90,12 @@ class TrainTest(unittest.TestCase):
             Past(s({("s1", 2)}), s({"a"}), s({"b"})), Past(s({("s1", 1), ("s3", 1)}), s(), s({"b", "c"})),
         ])
 
+    def test_history_stays_in_a_shop_that_was_not_checked(self):
+        def view(at, shop, shares):
+            return View(at, f"ad{at}", f"slot-{shop}", "mobile", 1, None, "p", str(at), shop, shares)
+        v = [view(1, "a", True), view(2, "b", False), view(3, "c", True), view(4, "b", False)]
+        self.assertEqual([set(p.passed) for p in train.pasts(v)], [set(), set(), {"ad1"}, {"ad2"}])
+
     def test_recommends_better_ads_than_the_same_model_without_history(self):
         data, taste = shoppers(40000)
         model, report = train.train(data)

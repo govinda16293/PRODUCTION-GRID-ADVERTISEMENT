@@ -187,6 +187,39 @@ func (a *App) saveSite(w http.ResponseWriter, r *http.Request, account string) e
 		where id = $1 and owner_id = $2`, r.PathValue("id"), account, in.Status, emptyNotNull(in.Block), in.BrandMode, in.MinOrderPaise)
 }
 
+// shopperKey shows the key that the shop's server signs shopper tokens with, or
+// replaces it, which ends the old key within seconds.
+func (a *App) shopperKey(w http.ResponseWriter, r *http.Request, account string) error {
+	var in struct {
+		Renew bool `json:"renew"`
+	}
+	if err := read(r, &in); err != nil {
+		return err
+	}
+	id := r.PathValue("id")
+	if uuid.Validate(id) != nil {
+		return errNotFound
+	}
+	var version int
+	err := a.db.QueryRow(r.Context(), `update publishers set shopper_key_version = shopper_key_version + $3::int
+		where id = $1 and owner_id = $2 returning shopper_key_version`, id, account, btoi(in.Renew)).Scan(&version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errNotFound
+	}
+	if err != nil {
+		return err
+	}
+	// The database writes ids in small letters, whatever the address said.
+	return reply(w, http.StatusOK, map[string]string{"key": shopKey(a.cfg.ShopperSecret, strings.ToLower(id), version)})
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 func (a *App) ownSite(ctx context.Context, id, account string) (block []string, mode string, err error) {
 	if uuid.Validate(id) != nil {
 		return nil, "", errNotFound

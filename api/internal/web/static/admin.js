@@ -45,9 +45,15 @@ async function refresh() {
       $("payout").hidden = false;
       $("payout").elements.reference.focus();
     };
+    const check = el("button", { className: "plain", textContent: s.checked ? "Undo check" : "Mark as checked" });
+    check.onclick = () => act(check, async () => {
+      await admin("POST", `/publishers/${s.id}/checked`, { checked: !s.checked });
+      await refresh();
+      say(s.checked ? `${s.domain} is no longer marked as checked, and uses only its own shoppers' history.` : `${s.domain} is checked, and shares shoppers' history with the other checked shops.`);
+    });
     return el("tr", {}, el("td", {}, s.domain, el("small", { textContent: s.name })),
       el("td", { className: "n", textContent: `${s.share_bps / 100}%` }), el("td", { className: "n", textContent: rupees(s.owed_paise) }),
-      el("td", { className: "n", textContent: rupees(s.paid_paise) }), el("td", { className: "n" }, pay));
+      el("td", { className: "n", textContent: rupees(s.paid_paise) }), el("td", { className: "n" }, check, " ", pay));
   }));
 }
 

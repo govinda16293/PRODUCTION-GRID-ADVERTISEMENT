@@ -67,9 +67,10 @@ impl Histories {
         });
     }
 
-    pub fn of(&self, shopper: &str, now: i64) -> Past {
+    /// Only views in ad spaces that `may_use` allows count.
+    pub fn of(&self, shopper: &str, now: i64, may_use: impl Fn(Uuid) -> bool) -> Past {
         let all = self.0.read().unwrap();
-        let recent = || all.get(shopper).into_iter().flatten().filter(|v| now - v.at <= HISTORY_SECONDS);
+        let recent = || all.get(shopper).into_iter().flatten().filter(|v| now - v.at <= HISTORY_SECONDS && may_use(v.slot));
         let mut past = Past::default();
         let mut orders = vec![];
         for v in recent() {
@@ -149,16 +150,17 @@ mod tests {
         h.add("a", view(Uuid::new_v4(), 1, shop, missed, 1, false)); // the same order, opened again
         h.add("a", view(Uuid::new_v4(), 30 * day, other, missed, 2, false));
         h.add("a", view(Uuid::new_v4(), 29 * day, other, missed, 3, false));
-        assert_eq!(h.of("a", 31 * day), Past { bought: vec![(shop, 1), (other, 2)], clicked: vec![ad], passed: vec![missed] });
-        assert_eq!(h.of("a", 61 * day), Past { bought: vec![(other, 2)], clicked: vec![], passed: vec![missed] });
-        assert_eq!(h.of("b", 0), Past::default());
+        assert_eq!(h.of("a", 31 * day, |_| true), Past { bought: vec![(shop, 1), (other, 2)], clicked: vec![ad], passed: vec![missed] });
+        assert_eq!(h.of("a", 61 * day, |_| true), Past { bought: vec![(other, 2)], clicked: vec![], passed: vec![missed] });
+        assert_eq!(h.of("a", 31 * day, |s| s == other), Past { bought: vec![(other, 2)], clicked: vec![], passed: vec![missed] });
+        assert_eq!(h.of("b", 0, |_| true), Past::default());
         h.drop_old(61 * day);
-        assert_eq!(h.of("a", 31 * day).bought, vec![(other, 2)]);
+        assert_eq!(h.of("a", 31 * day, |_| true).bought, vec![(other, 2)]);
         for n in 0..60 {
             h.add("a", view(Uuid::new_v4(), 40 * day + n, shop, ad, n, false));
         }
-        assert_eq!(h.of("a", 41 * day).bought, vec![(shop, MAX_VIEWS as u32)]);
+        assert_eq!(h.of("a", 41 * day, |_| true).bought, vec![(shop, MAX_VIEWS as u32)]);
         h.forget("a");
-        assert_eq!(h.of("a", 41 * day), Past::default());
+        assert_eq!(h.of("a", 41 * day, |_| true), Past::default());
     }
 }

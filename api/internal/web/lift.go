@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"regexp"
@@ -19,6 +20,14 @@ func hashShopper(secret, id string) string {
 	m := hmac.New(sha256.New, []byte(secret))
 	m.Write([]byte("shopper\n" + id))
 	return "s" + base64.RawURLEncoding.EncodeToString(m.Sum(nil)[:16])
+}
+
+// shopKey is what a shop signs its shopper tokens with. It must match
+// Signer::shop_key in the ad server.
+func shopKey(secret, shop string, version int) string {
+	m := hmac.New(sha256.New, []byte(secret))
+	fmt.Fprintf(m, "shop key\n%s\n%d", shop, version)
+	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
 var (

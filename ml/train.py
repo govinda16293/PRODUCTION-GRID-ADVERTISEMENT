@@ -43,6 +43,8 @@ class View(NamedTuple):
     clicked_at: float | None = None
     shopper: str | None = None  # only for shoppers who agreed
     order: str | None = None  # the same for two views of one order
+    shop: str | None = None
+    checked: bool = True  # the shop mixes its history with other such shops
 
 
 class Past(NamedTuple):
@@ -57,8 +59,10 @@ class Past(NamedTuple):
 QUERY = """
 select extract(epoch from i.created_at)::float8, i.campaign_id::text, i.slot_id::text, i.device, i.hour_ist,
        extract(epoch from k.created_at)::float8, case when i.personal then i.shopper_hash end,
-       coalesce(i.order_ref, i.id::text)
+       coalesce(i.order_ref, i.id::text), p.id::text, p.checked
 from impressions i
+join slots s on s.id = i.slot_id
+join publishers p on p.id = s.publisher_id
 left join clicks k on k.impression_id = i.id and k.reason not in ('bot', 'repeat_visitor', 'bad_price')
 where i.created_at < now() - interval '1 hour'
   and (i.created_at > now() - make_interval(days => %(days)s)
@@ -68,7 +72,8 @@ order by i.created_at
 
 
 def pasts(views):
-    """The history before each view, using nothing that happened later."""
+    """The history before each view, using nothing that happened later, and only
+    what the shop may use. See Slot::may_use in adserver/src/inventory.rs."""
     earlier = defaultdict(list)
     out = []
     for v in views:
@@ -76,11 +81,12 @@ def pasts(views):
             out.append(Past())
             continue
         since = v.at - HISTORY_DAYS * 86400
-        mine = [e for e in earlier[v.shopper] if e.at >= since][-MAX_VIEWS:]
+        kept = [e for e in earlier[v.shopper] if e.at >= since][-MAX_VIEWS:]
+        mine = [e for e in kept if e.shop == v.shop or (e.checked and v.checked)]
         clicked = frozenset(e.campaign for e in mine if e.clicked_at is not None and e.clicked_at < v.at)
         orders = Counter(slot for slot, _ in {(e.slot, e.order) for e in mine})
         out.append(Past(frozenset(orders.items()), clicked, frozenset(e.campaign for e in mine) - clicked))
-        earlier[v.shopper] = [*mine, v]
+        earlier[v.shopper] = [*kept, v]
     return out
 
 

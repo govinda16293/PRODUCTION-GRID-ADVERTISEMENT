@@ -140,7 +140,7 @@ func (a *App) checkClaim(w http.ResponseWriter, r *http.Request, account string)
 	// The last dot stops the resolver from trying our own search domains.
 	records, err := a.cfg.DNS.LookupTXT(ctx, claimHost+domain+".")
 	var none *net.DNSError
-	if err != nil && !(errors.As(err, &none) && none.IsNotFound) {
+	if err != nil && (!errors.As(err, &none) || !none.IsNotFound) {
 		return userError{http.StatusBadGateway, "The DNS server did not answer. Try again in a minute."}
 	}
 	if !slices.Contains(records, token) {

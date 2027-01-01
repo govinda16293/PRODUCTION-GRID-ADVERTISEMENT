@@ -138,8 +138,8 @@ impl Inventory {
         let mut compiled: HashMap<Patterns, Option<Arc<Targeting>>> = HashMap::new();
         let mut model_seen: Option<SystemTime> = None;
         let mut learning = HashSet::new();
-        let mut views_read_to = 0;
-        for round in 0_u64.. {
+        let (mut views_read_to, mut round) = (0, 0_u64);
+        loop {
             if round % 15 == 0 {
                 match self.new_campaigns().await {
                     Ok(ids) => learning = ids,
@@ -154,6 +154,7 @@ impl Inventory {
                 Err(e) => tracing::warn!("inventory refresh failed: {e}"),
             }
             self.load_model(&mut model_seen).await;
+            round += 1;
             tokio::time::sleep(Duration::from_secs(2)).await;
         }
     }

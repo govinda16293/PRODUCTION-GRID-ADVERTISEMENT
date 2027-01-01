@@ -267,7 +267,7 @@ func (a *App) startSession(w http.ResponseWriter, r *http.Request, id string) er
 }
 
 func (a *App) setCookie(w http.ResponseWriter, value string, expires time.Time) {
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure is off only for the demo on http://localhost
 		Name: sessionCookie, Value: value, Path: "/", Expires: expires,
 		HttpOnly: true, Secure: a.cfg.CookieSecure, SameSite: http.SameSiteStrictMode,
 	})

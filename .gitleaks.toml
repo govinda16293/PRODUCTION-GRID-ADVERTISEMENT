@@ -1,0 +1,11 @@
+[extend]
+useDefault = true
+
+# Made up for the tests, and used nowhere else.
+[[allowlists]]
+description = "Test values"
+paths = ['''^contracts/shopper\.json$''']
+[[allowlists]]
+description = "Test values"
+regexTarget = "match"
+regexes = ['''0123456789abcdef0123456789abcdef''', '''abcdef0123456789abcdef0123456789''', '''YOUR_SALES_KEY''']

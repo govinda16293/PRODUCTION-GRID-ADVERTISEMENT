@@ -95,14 +95,15 @@ impl Histories {
     }
 
     pub async fn follow_forever(&self, pool: &deadpool_postgres::Pool) {
-        let mut read_to = 0;
-        for round in 0_u64.. {
+        let (mut read_to, mut round) = (0, 0_u64);
+        loop {
             if let Err(e) = self.read(pool, &mut read_to).await {
                 tracing::warn!("shopper histories not read, recommendations may be late: {e}");
             }
             if round % 1800 == 1799 {
                 self.drop_old(crate::now());
             }
+            round += 1;
             tokio::time::sleep(Duration::from_secs(2)).await;
         }
     }

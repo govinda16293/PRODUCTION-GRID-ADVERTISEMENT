@@ -1,0 +1,18 @@
+version: "2"
+run:
+  build-tags: [e2e]
+linters:
+  enable: [bodyclose, errorlint, gosec, rowserrcheck, sqlclosecheck, unconvert]
+  exclusions:
+    presets: [std-error-handling] # closing and printing
+    rules:
+      # These errors are shown to people as they are, so they are sentences.
+      - path: internal/gst/gst.go
+        text: ST1005
+      - path: tests/
+        linters: [gosec, bodyclose]
+      # These two run only in the local demo.
+      - path: cmd/(demoseed|fakerazorpay)/
+        linters: [gosec]
+formatters:
+  enable: [gofmt]

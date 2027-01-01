@@ -312,3 +312,7 @@ browser that tell people from scripts.
 # Needs an empty throwaway Postgres database:
 (cd api && DATABASE_URL=... ADSERVER_BIN=$PWD/../adserver/target/release/adserver go test -count=1 -tags e2e ./tests)
 ```
+
+GitHub Actions runs these on every push, with golangci-lint and clippy. It also looks
+for known holes in the libraries (govulncheck, cargo-audit, pip-audit) and for secrets
+in any commit (gitleaks), once more every Monday.

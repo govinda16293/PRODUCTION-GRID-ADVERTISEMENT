@@ -14,6 +14,10 @@ groups:
       - alert: JobFailing
         expr: increase(api_job_failures_total[30m]) > 5
         annotations: { summary: "Background job {{ $labels.job }} keeps failing" }
+      - alert: WebsiteHeld
+        expr: api_sites_held > 0
+        for: 1h
+        annotations: { summary: "A website is on hold for strange clicks. Look at it on the admin page" }
       - alert: MailStuck
         expr: api_mail_waiting > 20
         for: 15m

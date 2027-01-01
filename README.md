@@ -186,11 +186,25 @@ Both regex engines run in linear time, so an advertiser's pattern cannot hang th
 - The website owner gets a share of each paid click, 70% unless you set another. Send the money from your bank, then record the transfer on the admin page.
 - The winner of an auction pays just enough to beat the next advertiser, never more than its bid.
 
+## Fake clicks
+
+A shop earns from every click, so some will try to make them. Beyond the click rules above:
+
+- **Earnings wait seven days** before they can be paid out.
+- **A new shop can bring in ₹1,000 of paid clicks a day** in its first 30 days, until an admin has checked it. Clicks after that cost the brand nothing.
+- **A shop with far too many clicks is put on hold.** Every five minutes each shop's click rate of the last day is compared with the rate in all other shops. If even the lowest rate that fits its numbers is over three times theirs, its ads and payouts stop, its owner gets an email, and an alert fires. Only an admin can release it.
+- **Brands get their money back.** For a held shop, an admin can undo every paid click of the last seven days. The shop's share goes too, and clicks that are already invoiced get a credit note.
+- **The model does not learn from them.** Undone clicks, and everything in a held shop, are left out of training.
+
+This stops the cheap kind of fraud. Someone with many real phones who keeps the click
+rate believable gets past it, for as long as they stay under those limits.
+
 ## GST
 
 Fill in the three `SELLER_` settings once the business has a GST number. Then 18%
 is added on top of each top-up, split into CGST and SGST or charged as IGST by
-state. Every top-up gets a receipt voucher, every refund a refund voucher, and
+state. Every top-up gets a receipt voucher, every refund a refund voucher, fake clicks
+that were invoiced a credit note, and
 each finished month with clicks one tax invoice, all with unbroken numbers.
 
 Have a chartered accountant check these before you charge real customers. Ask
@@ -268,8 +282,8 @@ then every ad is treated as equally likely to be clicked.
 ## Not built
 
 Sending payouts automatically, separate admin accounts, a page where shoppers delete
-their own data, a live comparison of recommendations on and off, and fraud detection
-beyond the click rules above.
+their own data, a live comparison of recommendations on and off, and signals from the
+browser that tell people from scripts.
 
 ## Tests
 

@@ -25,6 +25,9 @@ var (
 	walletMismatch = promauto.NewGauge(prometheus.GaugeOpts{
 		Name: "api_wallets_not_matching_ledger", Help: "Wallets whose balance differs from the ledger. Must be 0.",
 	})
+	sitesHeld = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "api_sites_held", Help: "Websites on hold for strange clicks, waiting for an admin.",
+	})
 	mailWaiting = promauto.NewGauge(prometheus.GaugeOpts{
 		Name: "api_mail_waiting", Help: "Emails not sent yet.",
 	})

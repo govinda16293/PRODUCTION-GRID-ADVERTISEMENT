@@ -121,6 +121,8 @@ func (a *App) Handler() http.Handler {
 	admin("GET /api/admin/publishers", a.listPublishers)
 	admin("POST /api/admin/publishers/{id}/payouts", a.recordPayout)
 	admin("POST /api/admin/publishers/{id}/checked", a.checkPublisher)
+	admin("POST /api/admin/publishers/{id}/hold", a.holdPublisher)
+	admin("POST /api/admin/publishers/{id}/reverse", a.reverseClicks)
 	admin("GET /api/admin/rules", a.listRules)
 	admin("POST /api/admin/rules", a.addRule)
 	admin("DELETE /api/admin/rules/{id}", a.deleteRule)

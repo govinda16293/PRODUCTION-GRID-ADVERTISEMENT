@@ -37,11 +37,11 @@ async function refresh() {
   }));
 
   $("sites").replaceChildren(...sites.map((s) => {
-    const pay = el("button", { className: "plain", textContent: "Record payout", disabled: s.owed_paise === 0 });
+    const pay = el("button", { className: "plain", textContent: "Record payout", disabled: s.payable_paise === 0 });
     pay.onclick = () => {
       paying = s;
       $("payout-site").textContent = s.domain;
-      $("payout").elements.amount.value = s.owed_paise / 100;
+      $("payout").elements.amount.value = s.payable_paise / 100;
       $("payout").hidden = false;
       $("payout").elements.reference.focus();
     };
@@ -51,9 +51,28 @@ async function refresh() {
       await refresh();
       say(s.checked ? `${s.domain} is no longer marked as checked, and uses only its own shoppers' history.` : `${s.domain} is checked, and shares shoppers' history with the other checked shops.`);
     });
-    return el("tr", {}, el("td", {}, s.domain, el("small", { textContent: s.name })),
-      el("td", { className: "n", textContent: `${s.share_bps / 100}%` }), el("td", { className: "n", textContent: rupees(s.owed_paise) }),
-      el("td", { className: "n", textContent: rupees(s.paid_paise) }), el("td", { className: "n" }, check, " ", pay));
+    const hold = el("button", { className: "plain", textContent: s.held ? "Release" : "Hold" });
+    hold.onclick = () => act(hold, async () => {
+      await admin("POST", `/publishers/${s.id}/hold`, { held: !s.held, reason: s.held ? "" : "Held by an admin" });
+      await refresh();
+      say(s.held ? `${s.domain} can show ads again.` : `${s.domain} shows no ads and gets no payouts until you release it.`);
+    });
+    const reverse = el("button", { className: "plain", textContent: "Give brands their money back", hidden: !s.held });
+    reverse.onclick = () => {
+      if (reverse.dataset.sure !== "1") {
+        reverse.dataset.sure = "1";
+        reverse.textContent = "Press again: undo every paid click of the last 7 days";
+        return;
+      }
+      act(reverse, async () => {
+        const { clicks, paise } = await admin("POST", `/publishers/${s.id}/reverse`);
+        await refresh();
+        say(`${rupees(paise)} for ${clicks} clicks went back to the brands.`);
+      });
+    };
+    return el("tr", {}, el("td", {}, s.domain, el("small", { textContent: s.name }), ...(s.held ? [el("small", { className: "state stop", textContent: `On hold. ${s.held_reason}` })] : [])),
+      el("td", { className: "n", textContent: `${s.share_bps / 100}%` }), el("td", { className: "n", textContent: rupees(s.owed_paise) }), el("td", { className: "n", textContent: rupees(s.payable_paise) }),
+      el("td", { className: "n", textContent: rupees(s.paid_paise) }), el("td", { className: "n" }, pay, " ", check, " ", hold, " ", reverse));
   }));
 }
 

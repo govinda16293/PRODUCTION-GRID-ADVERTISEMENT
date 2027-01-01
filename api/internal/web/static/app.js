@@ -47,14 +47,14 @@ async function refresh() {
   $("billing-box").hidden = !me.tax_state;
   taxNote();
 
-  const kinds = { receipt_voucher: "Receipt voucher", refund_voucher: "Refund voucher", tax_invoice: "Tax invoice" };
+  const kinds = { receipt_voucher: "Receipt voucher", refund_voucher: "Refund voucher", tax_invoice: "Tax invoice", credit_note: "Credit note" };
   $("documents-box").hidden = documents.length === 0;
   $("documents").replaceChildren(...documents.map((d) => el("tr", {},
     el("td", { textContent: new Date(d.issued_at).toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }) }),
     el("td", {}, el("a", { href: `/documents/${d.id}`, target: "_blank", textContent: `${kinds[d.kind]} ${d.number}` })),
     el("td", { className: "n", textContent: rupees(d.taxable_paise + d.cgst_paise + d.sgst_paise + d.igst_paise) }))));
 
-  const names = { topup: "Money added", refund: "Refund to your bank", click: "Click" };
+  const names = { topup: "Money added", refund: "Refund to your bank", click: "Click", click_refund: "Money back for a fake click" };
   $("history").hidden = ledger.length === 0;
   $("ledger").replaceChildren(...ledger.map((e) => el("tr", {},
     el("td", { textContent: new Date(e.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }) }),

@@ -149,6 +149,8 @@ func seed(ctx context.Context, tx pgx.Tx) error {
 	}
 	b.Queue(`update advertisers a set balance_paise = (select coalesce(sum(amount_paise), 0) from ledger where advertiser_id = a.id)`)
 	b.Queue(`update publishers p set balance_paise = (select coalesce(sum(amount_paise), 0) from publisher_ledger where publisher_id = p.id)`)
+	b.Queue(`insert into site_days select s.publisher_id, (k.created_at at time zone 'Asia/Kolkata')::date, sum(k.price_paise) from clicks k
+		join impressions i on i.id = k.impression_id join slots s on s.id = i.slot_id where k.billed group by 1, 2`)
 	b.Queue(`insert into daily_spend select campaign_id, (created_at at time zone 'Asia/Kolkata')::date, sum(price_paise) from clicks where billed group by 1, 2`)
 	return tx.SendBatch(ctx, &b).Close()
 }

@@ -267,11 +267,15 @@ func (a *App) listPublishers(w http.ResponseWriter, r *http.Request) error {
 		LastPayout *time.Time `json:"last_payout_at"`
 		Block      []string   `json:"block_patterns"`
 		Checked    bool       `json:"checked"`
+		Payable    int64      `json:"payable_paise"`
+		Held       bool       `json:"held"`
+		HeldReason string     `json:"held_reason"`
 	}
 	rows, err := a.db.Query(r.Context(), `select p.id::text, p.name, p.domain, p.share_bps, p.balance_paise,
-		coalesce(-sum(l.amount_paise), 0)::bigint, max(l.created_at), p.block_patterns, p.checked
+		coalesce(-sum(l.amount_paise), 0)::bigint, max(l.created_at), p.block_patterns, p.checked,
+		payable_paise(p.id), p.held_at is not null, p.held_reason
 		from publishers p left join publisher_ledger l on l.publisher_id = p.id and l.kind = 'payout'
-		group by p.id order by p.balance_paise desc limit 500`)
+		group by p.id order by p.held_at, p.balance_paise desc limit 500`)
 	if err != nil {
 		return err
 	}
@@ -315,8 +319,8 @@ func (a *App) recordPayout(w http.ResponseWriter, r *http.Request) error {
 	switch result {
 	case "unknown_publisher":
 		return errNotFound
-	case "more_than_owed":
-		return bad("That is more than this website is owed")
+	case "more_than_payable":
+		return bad("That is more than can be paid now. Earnings wait seven days, and nothing is paid while a website is on hold")
 	case "already_recorded":
 		return userError{http.StatusConflict, "A payout with this reference is already recorded"}
 	}
@@ -351,6 +355,71 @@ func (a *App) checkPublisher(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return reply(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// holdPublisher stops ads and payouts for a website, or starts them again.
+func (a *App) holdPublisher(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Held   bool   `json:"held"`
+		Reason string `json:"reason"`
+	}
+	if err := read(r, &in); err != nil {
+		return err
+	}
+	id := r.PathValue("id")
+	if uuid.Validate(id) != nil {
+		return errNotFound
+	}
+	in.Reason = strings.TrimSpace(in.Reason)
+	if len([]rune(in.Reason)) > 300 || (in.Held && in.Reason == "") {
+		return bad("Say why, in up to 300 characters")
+	}
+	err := pgx.BeginFunc(r.Context(), a.db, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(r.Context(), `update publishers set held_at = case when $2 then now() end, held_reason = case when $2 then $3 else '' end,
+			released_at = case when $2 then released_at else now() end where id = $1 and (held_at is not null) <> $2`, id, in.Held, in.Reason)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return userError{http.StatusConflict, "That changed in the meantime. Refresh and look again."}
+		}
+		return a.audit(r, tx, "hold_site", id, in)
+	})
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// reverseClicks gives brands their money back for a held website's clicks of the
+// last seven days.
+func (a *App) reverseClicks(w http.ResponseWriter, r *http.Request) error {
+	id := r.PathValue("id")
+	if uuid.Validate(id) != nil {
+		return errNotFound
+	}
+	var clicks, paise int64
+	err := pgx.BeginFunc(r.Context(), a.db, func(tx pgx.Tx) error {
+		var held bool
+		err := tx.QueryRow(r.Context(), `select held_at is not null from publishers where id = $1`, id).Scan(&held)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if !held {
+			return userError{http.StatusConflict, "Put the website on hold first"}
+		}
+		if err := tx.QueryRow(r.Context(), `select clicks, paise from reverse_clicks($1)`, id).Scan(&clicks, &paise); err != nil {
+			return err
+		}
+		return a.audit(r, tx, "reverse_clicks", id, map[string]int64{"clicks": clicks, "paise": paise})
+	})
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, map[string]int64{"clicks": clicks, "paise": paise})
 }
 
 // forgetShopper is for a shopper who asks for their data to be deleted, or who

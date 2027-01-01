@@ -6,7 +6,7 @@ edition = "2024"
 [dependencies]
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 axum = "0.8"
-base64 = "0.22"
+base64 = "0.23"
 deadpool-postgres = { version = "0.15", features = ["rt_tokio_1"] }
 hmac = "0.13"
 prometheus = { version = "0.14", default-features = false }

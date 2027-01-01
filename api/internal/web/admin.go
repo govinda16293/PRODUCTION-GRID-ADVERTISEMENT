@@ -22,7 +22,7 @@ func (a *App) audit(r *http.Request, tx pgx.Tx, action, target string, detail an
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(r.Context(), `insert into audit_log (action, target, detail, ip) values ($1, $2, $3, $4)`, action, target, b, a.clientIP(r))
+	_, err = tx.Exec(r.Context(), `insert into audit_log (who, action, target, detail, ip) values ($1, $2, $3, $4, $5)`, who(r), action, target, b, a.clientIP(r))
 	return err
 }
 

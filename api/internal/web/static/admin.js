@@ -1,6 +1,12 @@
 let token, paying;
 const admin = (method, path, body) => api(method, `/api/admin${path}`, body, { Authorization: `Bearer ${token}` });
 
+const ACTIONS = {
+  review: "Reviewed the ad", add_rule: "Added the rule", delete_rule: "Removed the rule", save_publisher: "Saved", payout: "Recorded a payout to",
+  check_site: "Changed the check of", hold_site: "Changed the hold on", reverse_clicks: "Gave brands their money back for", forget_shopper: "Deleted a shopper's data",
+  claim_site: "Proved that they run", add_admin: "Made a token for", remove_admin: "Removed",
+};
+
 signedOut = () => {
   $("gate").hidden = false;
   $("app").hidden = true;
@@ -18,7 +24,7 @@ $("token").onsubmit = (e) => {
 };
 
 async function refresh() {
-  const [reviews, rules, sites] = await Promise.all([admin("GET", "/reviews"), admin("GET", "/rules"), admin("GET", "/publishers")]);
+  const [reviews, rules, sites, people] = await Promise.all([admin("GET", "/reviews"), admin("GET", "/rules"), admin("GET", "/publishers"), admin("GET", "/people")]);
 
   $("no-reviews").hidden = reviews.length > 0;
   $("reviews").replaceChildren(...reviews.map(review));
@@ -74,6 +80,22 @@ async function refresh() {
       el("td", { className: "n", textContent: `${s.share_bps / 100}%` }), el("td", { className: "n", textContent: rupees(s.owed_paise) }), el("td", { className: "n", textContent: rupees(s.payable_paise) }),
       el("td", { className: "n", textContent: rupees(s.paid_paise) }), el("td", { className: "n" }, pay, " ", check, " ", hold, " ", reverse));
   }));
+
+  const owner = people.me === "owner";
+  $("owner").hidden = !owner;
+  $("people").replaceChildren(...people.admins.map((p) => {
+    const remove = el("button", { className: "plain", textContent: "Remove", hidden: !owner });
+    remove.onclick = () => act(remove, async () => {
+      await admin("DELETE", `/people/${p.name}`);
+      await refresh();
+      say(`${p.name} can no longer open this page.`);
+    });
+    return el("tr", {}, el("td", { textContent: p.name }), el("td", { textContent: `since ${new Date(p.since).toLocaleDateString("en-IN")}` }), el("td", { className: "n" }, remove));
+  }));
+  $("changes").replaceChildren(...people.changes.map((c) => el("tr", {},
+    el("td", { textContent: new Date(c.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) }),
+    el("td", { textContent: c.who || (c.action === "claim_site" ? "the website's owner" : "not known") }),
+    el("td", { textContent: `${ACTIONS[c.action] ?? c.action} ${c.target}` }))));
 }
 
 function review(c) {
@@ -139,5 +161,18 @@ $("site").onsubmit = (e) => {
     $("snippet").querySelector("pre").textContent = html;
     await refresh();
     say("Website saved.");
+  });
+};
+
+$("person").onsubmit = (e) => {
+  e.preventDefault();
+  const name = e.target.elements.name.value;
+  act(e.submitter, async () => {
+    const { token: made } = await admin("POST", "/people", { name });
+    $("new-token").hidden = false;
+    $("new-token").querySelector("strong").textContent = name;
+    $("new-token").querySelector("pre").textContent = made;
+    e.target.reset();
+    await refresh();
   });
 };

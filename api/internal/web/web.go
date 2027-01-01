@@ -2,8 +2,6 @@
 package web
 
 import (
-	"crypto/sha256"
-	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -119,6 +117,9 @@ func (a *App) Handler() http.Handler {
 	user("POST /api/targeting/test", a.testTargeting)
 	user("GET /api/reports", a.report)
 
+	admin("GET /api/admin/people", a.listAdmins)
+	admin("POST /api/admin/people", ownerOnly(a.addAdmin))
+	admin("DELETE /api/admin/people/{name}", ownerOnly(a.removeAdmin))
 	admin("POST /api/admin/publishers", a.createPublisher)
 	admin("GET /api/admin/publishers", a.listPublishers)
 	admin("POST /api/admin/publishers/{id}/payouts", a.recordPayout)
@@ -191,22 +192,6 @@ func jsonOnly(h handler) handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		if r.Method != http.MethodGet && !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 			return userError{http.StatusUnsupportedMediaType, "Send JSON with Content-Type: application/json"}
-		}
-		return h(w, r)
-	}
-}
-
-func (a *App) adminOnly(h handler) handler {
-	want := sha256.Sum256([]byte("Bearer " + a.cfg.AdminToken))
-	return func(w http.ResponseWriter, r *http.Request) error {
-		ip := a.clientIP(r)
-		got := sha256.Sum256([]byte(r.Header.Get("Authorization")))
-		if subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
-			// Only wrong tokens count, so a busy admin is never slowed down.
-			if !a.limits.admin.allow(ip) {
-				return errTooMany
-			}
-			return userError{http.StatusUnauthorized, "That admin token is not right"}
 		}
 		return h(w, r)
 	}

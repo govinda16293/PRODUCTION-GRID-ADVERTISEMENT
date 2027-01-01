@@ -227,7 +227,7 @@ dashboard, one for ads), a Razorpay account and an SMTP mail account.
 - **Backups.** Every day a copy is saved in `backups/`, restored into a scratch database and checked against the ledger. Copies older than 14 days go. They stay on the same server, so also copy the folder somewhere else every day. Restore with `pg_restore --clean --if-exists -d ads FILE`.
 - **Alerts.** Prometheus checks `ops/alerts.yml`. Open it with `ssh -L 9090:localhost:9090 SERVER`. It does not message anyone until you connect an Alertmanager.
 - **Logs.** `docker compose logs api adserver`, in JSON.
-- **Admin.** Everyone who works on it shares one token. Changes are kept in the `audit_log` table with time and address.
+- **Admin.** `ADMIN_TOKEN` is the owner's. The owner gives each other person a token of their own on the admin page, and can take it back. The page lists the latest changes with who made them. The `audit_log` table keeps them all, with the address they came from.
 - **Speed.** See [how fast it is](#how-fast-it-is).
 - **More copies.** The API and ad server can run in several copies. Their rate limits count per copy.
 
@@ -301,7 +301,7 @@ then every ad is treated as equally likely to be clicked.
 
 ## Not built
 
-Sending payouts automatically, separate admin accounts, a page where shoppers delete
+Sending payouts automatically, a page where shoppers delete
 their own data, a live comparison of recommendations on and off, and signals from the
 browser that tell people from scripts.
 

@@ -24,7 +24,7 @@ $("token").onsubmit = (e) => {
 };
 
 async function refresh() {
-  const [reviews, rules, sites, people] = await Promise.all([admin("GET", "/reviews"), admin("GET", "/rules"), admin("GET", "/publishers"), admin("GET", "/people")]);
+  const [reviews, rules, sites, people, history] = await Promise.all([admin("GET", "/reviews"), admin("GET", "/rules"), admin("GET", "/publishers"), admin("GET", "/people"), admin("GET", "/history-test")]);
 
   $("no-reviews").hidden = reviews.length > 0;
   $("reviews").replaceChildren(...reviews.map(review));
@@ -79,6 +79,17 @@ async function refresh() {
     return el("tr", {}, el("td", {}, s.domain, el("small", { textContent: s.name }), ...(s.held ? [el("small", { className: "state stop", textContent: `On hold. ${s.held_reason}` })] : [])),
       el("td", { className: "n", textContent: `${s.share_bps / 100}%` }), el("td", { className: "n", textContent: rupees(s.owed_paise) }), el("td", { className: "n", textContent: rupees(s.payable_paise) }),
       el("td", { className: "n", textContent: rupees(s.paid_paise) }), el("td", { className: "n" }, pay, " ", check, " ", hold, " ", reverse));
+  }));
+
+  const groups = [history.on, history.off].map((g) => `${g.shoppers.toLocaleString("en-IN")} shoppers with ${g.views.toLocaleString("en-IN")} views`);
+  $("history-size").textContent = history.on.views + history.off.views ? `Used for ${groups[0]}, and not used for ${groups[1]}.` : "No views yet where a history could be used.";
+  $("history").hidden = !(history.on.views && history.off.views);
+  const names = { clicks: "Clicks", worth: "Worth to brands, at today's bids", paid: "Paid by brands", earned: "Earned by shops" };
+  $("history").tBodies[0].replaceChildren(...history.numbers.map((n) => {
+    const show = (x) => (n.what === "clicks" ? x.toLocaleString("en-IN", { maximumFractionDigits: 1 }) : rupees(x));
+    const verdicts = { too_early: "Too early to say", more: "More", fewer: "Less", no_difference_seen: "No clear difference" };
+    return el("tr", {}, el("td", { textContent: names[n.what] }), el("td", { className: "n", textContent: show(n.on) }), el("td", { className: "n", textContent: show(n.off) }),
+      el("td", { textContent: verdicts[n.verdict] + (n.verdict === "too_early" ? "" : `: between ${show(n.low)} and ${show(n.high)}`) }));
   }));
 
   const owner = people.me === "owner";

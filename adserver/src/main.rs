@@ -20,7 +20,8 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
     routing::{get, post},
 };
-use inventory::Inventory;
+use ctr::Guess;
+use inventory::{Campaign, Inventory};
 use limits::Limiter;
 use metrics::Metrics;
 use serde::{Deserialize, Serialize};
@@ -38,6 +39,8 @@ struct App {
     shoppers: Signer,
     lift: tokio::sync::mpsc::Sender<lift::Person>,
     explore_pct: u128,
+    /// The share of shoppers whose history is used. The rest are there to compare with.
+    history_pct: u8,
     metrics: Metrics,
     ad_limit: Limiter,
     click_limit: Limiter,
@@ -100,12 +103,13 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     let metrics = Metrics::new()?;
     let app = Arc::new(App {
-        inventory: Inventory::new(pool.clone(), or("MODEL_PATH", "model.json").into(), Signer::new(&shopper_secret)),
+        inventory: Inventory::new(pool.clone(), or("MODEL_PATH", "model.json").into(), Signer::new(&shopper_secret), or("HISTORY_SHOPPERS", "200000").parse()?),
         lift: lift::start(pool.clone(), metrics.failure_counter()),
         pool,
         signer: Signer::new(&secret),
         shoppers: Signer::new(&shopper_secret),
         explore_pct: or("EXPLORE_PERCENT", "5").parse()?,
+        history_pct: or("HISTORY_PERCENT", "50").parse()?,
         metrics,
         // Many phones share one address in India, so these only stop floods.
         ad_limit: Limiter::new(50.0, 200.0),
@@ -177,7 +181,7 @@ struct Ad {
     /// What the shopper gets for clicking. The code itself is not in here.
     #[serde(skip_serializing_if = "Option::is_none")]
     reward: Option<String>,
-    /// True when the shopper's past orders or clicks counted in choosing this ad.
+    /// True when the shopper's past orders or clicks helped this ad, or are why it is here.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     personal: bool,
     click_url: String,
@@ -250,10 +254,16 @@ fn choose(app: &App, headers: &HeaderMap, peer: SocketAddr, q: AdRequest) -> Opt
         None => app.inventory.seen.by(&app.visitor(headers, peer), ist_day(issued)),
     };
     let agreed = signed.as_ref().is_some_and(|s| s.personal);
-    let past = match &shopper {
+    let knows_histories = model.as_ref().as_ref().is_some_and(ctr::Model::knows_histories);
+    let mut past = match &shopper {
         Some(s) if agreed => app.inventory.histories.of(s, issued, |of| slot.may_use(snapshot.slots.get(&of))),
         _ => Default::default(),
     };
+    // Shoppers without a history get the same ads either way, so they are not in the test.
+    let history_used = shopper.as_ref().filter(|_| past != Default::default() && knows_histories).map(|s| app.shoppers.bucket("history", s) < app.history_pct);
+    if history_used == Some(false) {
+        past = Default::default();
+    }
     let ranker = model.as_ref().as_ref().map(|m| m.ranker(&slot_text, device, hour, &past));
     let hits = snapshot.book.matches(&page);
     let fits: Vec<_> = snapshot
@@ -268,15 +278,17 @@ fn choose(app: &App, headers: &HeaderMap, peer: SocketAddr, q: AdRequest) -> Opt
                 && !seen::capped(&seen, c.id, c.frequency_cap)
                 && c.targeting.fit(&hits)
         })
-        .map(|(c, _)| (c, ranker.as_ref().map_or(ctr::DEFAULT_CTR, |r| r.guess(&c.id_text).ctr)))
+        .map(|(c, _)| (c, ranker.as_ref().map_or(Guess { ctr: ctr::DEFAULT_CTR, plain: ctr::DEFAULT_CTR }, |r| r.guess(&c.id_text))))
         .collect();
+    let scored = |of: fn(&Guess) -> f64| fits.iter().map(|(c, g)| (*c, of(g))).collect::<Vec<_>>();
     let impression = Uuid::new_v4();
     let roll = Uuid::new_v4().as_u128() >> 64;
     let explore = (roll % 100 < app.explore_pct).then_some((roll / 100) as usize);
-    let (won, tested) = pick::run(&fits, slot.floor_paise, explore, |c| {
+    let held_back = |c: &Campaign| {
         let shopper = shopper.as_ref().filter(|_| c.holdout_pct > 0)?;
         Some(app.shoppers.bucket(&c.id_text, shopper) < c.holdout_pct)
-    });
+    };
+    let (won, tested) = pick::run(&scored(|g| g.ctr), slot.floor_paise, explore, held_back);
     for (campaign, held_back) in tested {
         let person = lift::Person { campaign, shopper: shopper.clone()?, held_back };
         if app.lift.try_send(person).is_err() {
@@ -284,7 +296,10 @@ fn choose(app: &App, headers: &HeaderMap, peer: SocketAddr, q: AdRequest) -> Opt
         }
     }
     let (winner, price_paise) = won?;
-    let c = fits[winner].0;
+    let (c, guess) = &fits[winner];
+    let personal = history_used == Some(true)
+        && (guess.ctr > guess.plain && !(explore.is_some() && c.learning)
+            || pick::run(&scored(|g| g.plain), slot.floor_paise, explore, held_back).0.is_none_or(|(i, _)| i != winner));
 
     let ticket = app.signer.seal(&Ticket {
         impression,
@@ -295,6 +310,7 @@ fn choose(app: &App, headers: &HeaderMap, peer: SocketAddr, q: AdRequest) -> Opt
         hour,
         issued,
         personal: agreed,
+        history_used,
         shopper,
         order: signed.and_then(|s| s.order).or(q.order).and_then(order_ref),
     });
@@ -303,7 +319,7 @@ fn choose(app: &App, headers: &HeaderMap, peer: SocketAddr, q: AdRequest) -> Opt
         body: c.body.clone(),
         image_url: c.image_url.clone(),
         reward: Some(c.reward.clone()).filter(|r| !r.is_empty()),
-        personal: ranker.is_some_and(|r| r.guess(&c.id_text).personal),
+        personal,
         click_url: format!("{}/v1/click?t={ticket}", app.public_url),
         impression_url: format!("{}/v1/impression?t={ticket}", app.public_url),
     })
@@ -352,12 +368,12 @@ async fn impression(
                 .get()
                 .await?
                 .execute(
-                    "insert into impressions (id, campaign_id, slot_id, price_paise, visitor_hash, device, hour_ist, order_ref, shopper_hash, personal)
-                     select $1, $2, $3, $4, $5, $6, $7, $8, s, $10 and s is not null
+                    "insert into impressions (id, campaign_id, slot_id, price_paise, visitor_hash, device, hour_ist, order_ref, shopper_hash, personal, history_used)
+                     select $1, $2, $3, $4, $5, $6, $7, $8, s, $10 and s is not null, case when s is not null then $12::bool end
                      from (select case when not exists (select 1 from forgotten_shoppers
                              where shopper_hash = $9 and forgotten_at >= to_timestamp($11::bigint)) then $9::text end s) who
                      on conflict (id) do nothing",
-                    &[&t.impression, &t.campaign, &t.slot, &t.price_paise, &visitor, &t.device, &i16::from(t.hour), &t.order, &t.shopper, &t.personal, &t.issued],
+                    &[&t.impression, &t.campaign, &t.slot, &t.price_paise, &visitor, &t.device, &i16::from(t.hour), &t.order, &t.shopper, &t.personal, &t.issued, &t.history_used],
                 )
                 .await?;
             let person = t.shopper.as_deref().unwrap_or(&visitor);

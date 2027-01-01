@@ -273,7 +273,7 @@ within about two seconds. The model itself is trained once a day.
 
 - History is used and learned from only when the shop's signed token says `personal: true`, which it may do only if the shopper agreed. Without it the shopper gets the same ad as everyone else.
 - History from other shops is used only between shops that an admin has checked. Their question to the shopper must say that orders in other shops count.
-- An ad picked this way says "Ad, picked using your past orders".
+- An ad says "Ad, picked using your past orders" when the history raised its chance, or is why it won.
 - Sales that brands report are never used, so no brand's customer list helps another brand.
 - A pattern is learned only from 20 or more different shoppers.
 - `POST /api/admin/shoppers/forget` with `{"shopper": "SHA-256 of the phone number"}` removes a shopper's id from views, lift tests, sales and rewards. Views and clicks stay without a name, because money moved on them. Database backups keep the id until they are deleted after 14 days.
@@ -290,7 +290,18 @@ true tastes are known, so the ads it picks can be scored too:
 With little data the shops can earn less: a better matched ad beats the next one more
 easily, and in a second-price auction it then pays less for each click. These numbers
 say nothing about real shoppers. Before relying on it, compare two groups of real
-shoppers, one with recommendations and one without. That comparison is not built.
+shoppers, one with recommendations and one without.
+
+**On and off, side by side.** That comparison runs from the start. Shoppers with a
+history are split at random, and it is used for only half of them (`HISTORY_PERCENT`).
+The admin page compares clicks, worth to brands, money paid and shop earnings for
+every 1,000 views. It counts shoppers, not views, because one person's views are
+alike, and its ranges hold for people who look every day. Set `HISTORY_PERCENT=100`
+once it says that history helps, or 0 if it does not.
+
+**Memory.** Each ad server keeps the histories of the 200,000 shoppers seen last
+(`HISTORY_SHOPPERS`), and a shopper's last 50 views. A new server reads them one day
+at a time.
 
 ## Click prediction
 
@@ -302,8 +313,7 @@ then every ad is treated as equally likely to be clicked.
 ## Not built
 
 Sending payouts automatically, a page where shoppers delete
-their own data, a live comparison of recommendations on and off, and signals from the
-browser that tell people from scripts.
+their own data, and signals from the browser that tell people from scripts.
 
 ## Tests
 

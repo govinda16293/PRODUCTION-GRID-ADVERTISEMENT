@@ -315,14 +315,14 @@ clicks for each ad in each shop on each device, with no model. Lower is better:
 
 | On the demo data (log loss) | |
 | --- | --- |
-| The average click rate | 0.2014 |
-| Counting for each ad, shop and device | 0.1927 |
-| The model without histories | 0.1924 |
-| The model with histories | 0.1918 |
+| The average click rate | 0.2039 |
+| Counting for each ad, shop and device | 0.1960 |
+| The model without histories | 0.1961 |
+| The model with histories | 0.1947 |
 
-So on this data most of the gain is there for anyone who counts, and the model adds
-a little. It should matter more with many ads and little data for each, which the
-demo data does not show. `beats_counting` in the `train` log says how it went.
+So on this data most of the gain is there for anyone who counts. Without histories
+the model only ties with that, and histories add a little. They are also what the
+demo data was made to show, so only real shoppers can settle it. `beats_counting` in the `train` log says how it went.
 
 ## Not built
 

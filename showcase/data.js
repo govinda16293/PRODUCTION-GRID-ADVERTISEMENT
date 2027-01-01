@@ -1,122 +1,122 @@
 // Made-up data from api/cmd/demoseed, and the click model that ml/train.py learned from it.
 const DATA = {
- "views": 22855,
- "clicks": 1214,
- "free": 125,
- "spent": 1068487,
- "owners": 747401,
+ "views": 23153,
+ "clicks": 1246,
+ "free": 119,
+ "spent": 1094194,
+ "owners": 765379,
  "days": [
   [
    1,
-   63159
+   55360
   ],
   [
    2,
-   73275
+   61381
   ],
   [
    3,
-   59196
+   82071
   ],
   [
    4,
-   74113
+   67454
   ],
   [
    5,
-   70101
+   69058
   ],
   [
    6,
-   56789
+   74436
   ],
   [
    7,
-   80402
+   80417
   ],
   [
    8,
-   82321
+   71787
   ],
   [
    9,
-   88950
+   81143
   ],
   [
    10,
-   75418
+   94467
   ],
   [
    11,
-   79405
+   87518
   ],
   [
    12,
-   95118
+   97989
   ],
   [
    13,
-   83729
+   79409
   ],
   [
    14,
-   86511
+   91704
   ]
  ],
  "ads": [
   [
    "Chai Baksa",
-   11823,
-   744,
-   474543
+   11997,
+   757,
+   485158
   ],
   [
    "Gully Kicks",
-   624,
-   25,
-   34813
+   626,
+   26,
+   37792
   ],
   [
    "Khel Ghar",
-   3768,
-   226,
-   254650
+   3864,
+   241,
+   271723
   ],
   [
    "Mitti Diya",
-   2223,
-   96,
-   77543
+   2258,
+   122,
+   99580
   ],
   [
    "Pustak Adda",
-   951,
-   40,
-   24216
+   878,
+   24,
+   14142
   ],
   [
    "Safar Bags",
-   3466,
-   83,
-   202722
+   3530,
+   76,
+   185799
   ]
  ],
  "lift": [
   {
    "shop": "Chai Baksa",
-   "shown": 3354,
-   "shownBought": 181,
-   "held": 867,
-   "heldBought": 29,
-   "spent": 473801
+   "shown": 3384,
+   "shownBought": 259,
+   "held": 861,
+   "heldBought": 27,
+   "spent": 482353
   },
   {
    "shop": "Safar Bags",
-   "shown": 1941,
-   "shownBought": 58,
-   "held": 495,
-   "heldBought": 13,
-   "spent": 187447
+   "shown": 1978,
+   "shownBought": 54,
+   "held": 530,
+   "heldBought": 18,
+   "spent": 164868
   }
  ],
  "adverts": [
@@ -246,5 +246,5 @@ const DATA = {
   }
  ]
 };
-const MODEL = {"version":2,"intercept":-3.43184,"weights":{"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>1d0f9ac9-2063-5548-8a30-5247c61916ec":0.22262,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.04246,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.4341,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.30851,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.19811,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.10726,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.20817,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.18769,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.50954,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.31577,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.19728,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.16798,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.24685,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.18513,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.30496,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.04765,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.06247,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>c9b715d9-fb09-5017-be3d-8a66c65712bb":0.24273,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.37478,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.06591,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.26205,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.12056,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.07433,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.07961,"campaign=1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.02379,"campaign=60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.00231,"campaign=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.14282,"campaign=9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.09979,"campaign=bdb9aede-0521-52b3-be3d-e72a4b56372c":0.2819,"campaign=c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.44373,"clicked=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e>1d0f9ac9-2063-5548-8a30-5247c61916ec":0.10265,"clicked=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.07712,"clicked=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.07048,"clicked=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.10649,"clicked=9afa4770-34d8-53ab-8ef8-f6e3dde965f7>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.00807,"clicked=9afa4770-34d8-53ab-8ef8-f6e3dde965f7>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.19998,"clicked=9afa4770-34d8-53ab-8ef8-f6e3dde965f7>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.00928,"clicked=9afa4770-34d8-53ab-8ef8-f6e3dde965f7>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.09612,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.09783,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.1272,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.03177,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.05054,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.19306,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.14328,"clicked=c9b715d9-fb09-5017-be3d-8a66c65712bb>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.1947,"clicked=c9b715d9-fb09-5017-be3d-8a66c65712bb>c9b715d9-fb09-5017-be3d-8a66c65712bb":0.16156,"device=desktop":-0.67939,"device=mobile":0.53448,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.02379,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.0565,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.14282,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.12166,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.10258,"here=15a1de3e-2087-589a-a615-ca262a4b2c5e>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.18738,"here=15a1de3e-2087-589a-a615-ca262a4b2c5e>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.01592,"here=15a1de3e-2087-589a-a615-ca262a4b2c5e>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.24424,"here=15a1de3e-2087-589a-a615-ca262a4b2c5e>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.49768,"here=1f22723c-e0d6-562d-904c-5e2b48960f2e>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.0646,"here=1f22723c-e0d6-562d-904c-5e2b48960f2e>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.18926,"here=1f22723c-e0d6-562d-904c-5e2b48960f2e>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.03407,"here=1f22723c-e0d6-562d-904c-5e2b48960f2e>c9b715d9-fb09-5017-be3d-8a66c65712bb":0.15653,"here=e8ca7a1e-2017-5e63-987e-8dba23f86688>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.18159,"here=e8ca7a1e-2017-5e63-987e-8dba23f86688>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.10539,"here=e8ca7a1e-2017-5e63-987e-8dba23f86688>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.19339,"hour=0":-0.12248,"hour=1":0.03515,"hour=10":0.00667,"hour=11":-0.10917,"hour=12":0.05386,"hour=13":0.0458,"hour=14":-0.24664,"hour=15":-0.0571,"hour=16":-0.10993,"hour=17":0.06734,"hour=18":0.08659,"hour=19":0.12539,"hour=2":-0.36174,"hour=20":0.01807,"hour=21":0.34257,"hour=22":0.04237,"hour=23":-0.12056,"hour=3":-0.15397,"hour=4":0.09539,"hour=5":0.21181,"hour=6":-0.13536,"hour=7":0.01659,"hour=8":0.07676,"hour=9":0.04771,"passed=1d0f9ac9-2063-5548-8a30-5247c61916ec":0.07864,"passed=60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.3081,"passed=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.00756,"passed=9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.02186,"passed=bdb9aede-0521-52b3-be3d-e72a4b56372c":0.00626,"passed=c9b715d9-fb09-5017-be3d-8a66c65712bb":0.0123,"slot=126daeb0-7ce7-58e0-8e82-803cefb57b95":-0.04871,"slot=15a1de3e-2087-589a-a615-ca262a4b2c5e":-0.08198,"slot=1f22723c-e0d6-562d-904c-5e2b48960f2e":-0.1314,"slot=e8ca7a1e-2017-5e63-987e-8dba23f86688":0.11719}};
+const MODEL = {"version":2,"intercept":-3.46256,"weights":{"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>1d0f9ac9-2063-5548-8a30-5247c61916ec":0.20431,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.00815,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.24085,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.43479,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.18749,"bought=126daeb0-7ce7-58e0-8e82-803cefb57b95>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.22361,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.23151,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.24203,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.49224,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.21766,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.18742,"bought=15a1de3e-2087-589a-a615-ca262a4b2c5e>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.2112,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.19268,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.02218,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.08542,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.02652,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.06637,"bought=1f22723c-e0d6-562d-904c-5e2b48960f2e>c9b715d9-fb09-5017-be3d-8a66c65712bb":0.39046,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.03403,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.12433,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.30859,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.41354,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.20321,"bought=e8ca7a1e-2017-5e63-987e-8dba23f86688>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.35012,"campaign=1d0f9ac9-2063-5548-8a30-5247c61916ec":0.01412,"campaign=60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.27768,"campaign=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.20509,"campaign=9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.01551,"campaign=bdb9aede-0521-52b3-be3d-e72a4b56372c":0.32326,"campaign=c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.42174,"clicked=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.14147,"clicked=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.16914,"clicked=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.04348,"clicked=9afa4770-34d8-53ab-8ef8-f6e3dde965f7>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.08357,"clicked=9afa4770-34d8-53ab-8ef8-f6e3dde965f7>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.07648,"clicked=9afa4770-34d8-53ab-8ef8-f6e3dde965f7>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.09249,"clicked=9afa4770-34d8-53ab-8ef8-f6e3dde965f7>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.08147,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>1d0f9ac9-2063-5548-8a30-5247c61916ec":-0.00343,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.06366,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":-0.37532,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.10549,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.0984,"clicked=bdb9aede-0521-52b3-be3d-e72a4b56372c>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.22172,"clicked=c9b715d9-fb09-5017-be3d-8a66c65712bb>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.08015,"clicked=c9b715d9-fb09-5017-be3d-8a66c65712bb>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.14451,"clicked=c9b715d9-fb09-5017-be3d-8a66c65712bb>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.02576,"device=desktop":-0.63286,"device=mobile":0.49142,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>1d0f9ac9-2063-5548-8a30-5247c61916ec":0.01412,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.07038,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.20509,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.03059,"here=126daeb0-7ce7-58e0-8e82-803cefb57b95>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.19439,"here=15a1de3e-2087-589a-a615-ca262a4b2c5e>60f39dc2-bdea-58e0-be1f-5223978b94b2":0.07107,"here=15a1de3e-2087-589a-a615-ca262a4b2c5e>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.05013,"here=15a1de3e-2087-589a-a615-ca262a4b2c5e>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.24451,"here=15a1de3e-2087-589a-a615-ca262a4b2c5e>c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.44046,"here=1f22723c-e0d6-562d-904c-5e2b48960f2e>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.15669,"here=1f22723c-e0d6-562d-904c-5e2b48960f2e>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":-0.17034,"here=1f22723c-e0d6-562d-904c-5e2b48960f2e>bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.0331,"here=1f22723c-e0d6-562d-904c-5e2b48960f2e>c9b715d9-fb09-5017-be3d-8a66c65712bb":0.21311,"here=e8ca7a1e-2017-5e63-987e-8dba23f86688>60f39dc2-bdea-58e0-be1f-5223978b94b2":-0.12169,"here=e8ca7a1e-2017-5e63-987e-8dba23f86688>9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.13573,"here=e8ca7a1e-2017-5e63-987e-8dba23f86688>bdb9aede-0521-52b3-be3d-e72a4b56372c":0.14243,"hour=0":-0.14973,"hour=1":-0.21179,"hour=10":0.13017,"hour=11":-0.05819,"hour=12":0.0028,"hour=13":-0.04293,"hour=14":-0.04442,"hour=15":-0.15989,"hour=16":-0.02806,"hour=17":0.03398,"hour=18":0.02706,"hour=19":0.1827,"hour=2":-0.10381,"hour=20":0.04677,"hour=21":-0.03889,"hour=22":-0.09184,"hour=23":0.06785,"hour=3":0.2037,"hour=4":0.09701,"hour=5":0.09188,"hour=6":-0.20833,"hour=7":-0.2154,"hour=8":0.22672,"hour=9":0.1012,"passed=1d0f9ac9-2063-5548-8a30-5247c61916ec":0.13317,"passed=60f39dc2-bdea-58e0-be1f-5223978b94b2":0.14628,"passed=64d8ab52-0dab-5fc2-8ba8-bdfba36b936e":0.17648,"passed=9afa4770-34d8-53ab-8ef8-f6e3dde965f7":0.08056,"passed=bdb9aede-0521-52b3-be3d-e72a4b56372c":-0.02151,"passed=c9b715d9-fb09-5017-be3d-8a66c65712bb":-0.0903,"slot=126daeb0-7ce7-58e0-8e82-803cefb57b95":-0.07615,"slot=15a1de3e-2087-589a-a615-ca262a4b2c5e":-0.07475,"slot=1f22723c-e0d6-562d-904c-5e2b48960f2e":-0.14701,"slot=e8ca7a1e-2017-5e63-987e-8dba23f86688":0.15648}};
 if (typeof module !== "undefined") module.exports = { DATA, MODEL };

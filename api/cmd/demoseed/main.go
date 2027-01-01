@@ -42,7 +42,7 @@ type advert struct {
 
 var adverts = []*advert{
 	{shop: "Chai Baksa", email: "chai", title: "Assam chai, first box ₹99", body: "Fresh from the garden. Free delivery on your first order.", bid: 900, budget: 900_00, topup: 15000_00, quality: 700,
-		reward: "Free masala tin with your first box", holdout: 20, buys: 560, buysAnyway: 280},
+		reward: "Free masala tin with your first box", holdout: 20, buys: 760, buysAnyway: 280},
 	{shop: "Khel Ghar", email: "khel", title: "Cricket bats from ₹1,499", body: "English and Kashmir willow, knocked in and ready to play.", bid: 1400, budget: 1200_00, topup: 18000_00, quality: 450, reward: "₹150 off any bat", code: "BALLA150", include: []string{`[?&]cat=(sports|books|mobile)(&|$)`}},
 	{shop: "Safar Bags", email: "safar", title: "Cabin bags with a 5 year warranty", body: "Light, tough and made to fit the overhead bin.", bid: 3000, budget: 1500_00, topup: 24000_00, quality: 200, holdout: 20, buys: 300, buysAnyway: 290, include: []string{`[?&]amount=\d{4,}`}},
 	{shop: "Pustak Adda", email: "pustak", title: "Buy 2 books, get 1 free", body: "Hindi, English and Punjabi titles, sent the same day.", bid: 700, budget: 750_00, topup: 12000_00, quality: 500},

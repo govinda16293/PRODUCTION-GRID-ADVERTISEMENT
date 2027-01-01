@@ -19,6 +19,7 @@ for shoppers who agreed ([recommendations](#recommendations)).
 - [What it does](#what-it-does)
 - [Choices and trade-offs](#choices-and-trade-offs)
 - [How it works](#how-it-works)
+- [How fast it is](#how-fast-it-is)
 - [Recommendations](#recommendations)
 - [Run the demo](#run-the-demo)
 - [Going live](#going-live)
@@ -86,6 +87,7 @@ Hoarding has had no live traffic, so it is a study of the same problem and not a
 | `adserver/` | Rust | Picks the ad, counts views, charges for clicks |
 | `ml/` | Python | Trains the click prediction and recommendation model. Never runs while an ad is served |
 | `ops/` | Config | HTTPS, alerts and database backups |
+| `load/` | JavaScript | Speed test with k6 |
 | `showcase/` | JavaScript | One-page demo that runs in a browser without the servers |
 | `contracts/` | JSON | Cases that two languages both test, so they stay in agreement |
 
@@ -224,8 +226,31 @@ dashboard, one for ads), a Razorpay account and an SMTP mail account.
 - **Alerts.** Prometheus checks `ops/alerts.yml`. Open it with `ssh -L 9090:localhost:9090 SERVER`. It does not message anyone until you connect an Alertmanager.
 - **Logs.** `docker compose logs api adserver`, in JSON.
 - **Admin.** Everyone who works on it shares one token. Changes are kept in the `audit_log` table with time and address.
-- **Speed.** With 1,000 campaigns, each with three regex patterns, one ad server answered about 9,100 ad requests a second, 99% within 9 ms, on a 4-core test machine that also ran the database and the load generator. When every shopper had a history to use, it was about 7,700 a second, 99% within 10 ms.
+- **Speed.** See [how fast it is](#how-fast-it-is).
 - **More copies.** The API and ad server can run in several copies. Their rate limits count per copy.
+
+## How fast it is
+
+`load/run.sh` measures it with [k6](https://k6.io): 1,000 campaigns with three regex
+patterns each, a trained model, and 32 users who each ask again as soon as they get an
+answer. One run on 1 January 2027, 15 seconds for each row:
+
+| What | A second | Step | Half within | 99% within |
+| --- | --- | --- | --- | --- |
+| Choosing an ad, shopper not known | 14,362 | ad | 1.8 ms | 8.0 ms |
+| Choosing an ad from the shopper's history | 10,409 | ad | 2.3 ms | 10.5 ms |
+| An ad, then counting it as seen | 3,049 | ad | 2.4 ms | 12.7 ms |
+| | | view | 6.1 ms | 18.4 ms |
+| An ad, its view, and a charged click | 979 | ad | 0.7 ms | 3.0 ms |
+| | | view | 8.9 ms | 14.6 ms |
+| | | click | 18.0 ms | 73.4 ms |
+
+What that does and does not say:
+
+- k6, the ad server and Postgres shared one 4-core virtual machine, with no network between them. It is not a production figure, and the answer times include waiting for a busy processor.
+- Choosing an ad uses only memory. Views and clicks write to Postgres, so they are the real limit.
+- Clicks are the slowest because most of them went to a few winning brands, and one brand's clicks are charged one at a time.
+- All 507,103 answers were checked, and every wallet matched its ledger afterwards.
 
 ## Recommendations
 

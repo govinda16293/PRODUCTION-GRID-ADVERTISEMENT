@@ -192,7 +192,7 @@ footer { padding-top: 56px; padding-bottom: 48px; }
   <h2>What runs behind it</h2>
   <p>This page is a copy of the rules that runs in your browser. The full platform is a separate working system, tested end to end with a stand-in for Razorpay's payment API.</p>
   <div class="parts">
-    <div><h3>Ad server in Rust</h3><p>Checks every campaign's patterns in one pass, runs the auction and records clicks. In the load test, 99% of ad requests were answered within 10 ms.</p></div>
+    <div><h3>Ad server in Rust</h3><p>Checks every campaign's patterns in one pass, runs the auction and records clicks. In the speed test, 99% of ads were chosen within 11 ms.</p></div>
     <div><h3>Accounts and money in Go</h3><p>Top-ups through Razorpay Checkout, refunds, GST receipts, ad review and the pages where brands and shops run things themselves. Every paisa goes through a ledger.</p></div>
     <div><h3>Recommendations in Python</h3><p>Learns from past orders, views and clicks which ad suits which shopper. The chances on this page come from a model trained on the made-up traffic above.</p></div>
   </div>

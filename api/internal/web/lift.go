@@ -89,7 +89,7 @@ type lift struct {
 	HeldBought  int64 `json:"held_bought"`
 
 	// Extra buyers for every 100 shoppers in the ad's group, with the range that
-	// holds the true value 95 times out of 100.
+	// holds the true value 95 times out of 100, however often it is looked at.
 	ExtraPer100 float64 `json:"extra_per_100"`
 	Low         float64 `json:"low"`
 	High        float64 `json:"high"`
@@ -101,20 +101,35 @@ type lift struct {
 	PaisePerExtraSale *int64 `json:"paise_per_extra_buyer"`
 }
 
-// work fills in the results. The range is the usual one for two proportions,
-// which needs a few buyers and non-buyers in each group to be any good.
+// liftScale is about how large a lift usually is: one buyer for every 100
+// shoppers. The range is tightest for lifts near it, and right for any.
+const liftScale = 0.01
+
+// liftMargin is how far the true difference may be from the measured one. The
+// usual 1.96 standard errors hold for one look on a day chosen beforehand. People
+// look every day and stop when they like the answer, which finds a difference
+// that is not there far more often than 5 times out of 100. This is the margin of
+// a mixture sequential probability ratio test, which holds for all looks together.
+func liftMargin(variance float64) float64 {
+	const scale = liftScale * liftScale
+	return math.Sqrt(variance * (variance + scale) / scale * (2*math.Log(1/0.05) + math.Log((variance+scale)/variance)))
+}
+
+// work fills in the results. The range needs a few buyers and non-buyers in each
+// group to be any good.
 func (l *lift) work() {
 	l.Verdict = "too_early"
 	if l.Shown == 0 || l.Held == 0 {
 		return
 	}
 	p, q := float64(l.ShownBought)/float64(l.Shown), float64(l.HeldBought)/float64(l.Held)
-	se := math.Sqrt(p*(1-p)/float64(l.Shown) + q*(1-q)/float64(l.Held))
-	l.ExtraPer100, l.Low, l.High = 100*(p-q), 100*(p-q-1.96*se), 100*(p-q+1.96*se)
-	l.ExtraBuyers = (p - q) * float64(l.Shown)
+	l.ExtraPer100, l.ExtraBuyers = 100*(p-q), (p-q)*float64(l.Shown)
 	if min(l.ShownBought, l.HeldBought, l.Shown-l.ShownBought, l.Held-l.HeldBought) < 10 {
+		l.Low, l.High = -100, 100
 		return
 	}
+	margin := liftMargin(p*(1-p)/float64(l.Shown) + q*(1-q)/float64(l.Held))
+	l.Low, l.High = 100*(p-q-margin), 100*(p-q+margin)
 	switch {
 	case l.Low > 0:
 		l.Verdict = "more"

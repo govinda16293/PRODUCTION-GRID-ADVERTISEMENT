@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"math"
+	"math/rand/v2"
 	"os"
 	"testing"
 )
@@ -58,7 +59,48 @@ func TestLift(t *testing.T) {
 	l := lift{Shown: 8000, ShownBought: 480, Held: 2000, HeldBought: 80, SpentPaise: 1600_00}
 	l.work()
 	if math.Abs(l.ExtraPer100-2) > 1e-9 || math.Abs(l.ExtraBuyers-160) > 1e-9 || *l.PaisePerExtraSale != 10_00 ||
-		math.Abs(l.Low-0.995) > 0.01 || math.Abs(l.High-3.005) > 0.01 {
+		math.Abs(l.Low-0.417) > 0.01 || math.Abs(l.High-3.583) > 0.01 {
 		t.Errorf("%+v %d", l, *l.PaisePerExtraSale)
+	}
+}
+
+// An ad that does nothing, looked at every day for two months, may be called good
+// or bad at most 5 times out of 100. A plain 95% range does so far more often.
+func TestLiftDailyLooks(t *testing.T) {
+	const tests, days, shown, held, buys = 2000, 60, 200, 50, 0.04
+	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // a fixed seed, so that the test always gives the same answer
+	bought := func(people int) (n int64) {
+		for range people {
+			if rng.Float64() < buys {
+				n++
+			}
+		}
+		return n
+	}
+	wrong, plain := 0, 0
+	for range tests {
+		var l lift
+		called, calledPlain := false, false
+		for range days {
+			l.Shown, l.Held = l.Shown+shown, l.Held+held
+			l.ShownBought, l.HeldBought = l.ShownBought+bought(shown), l.HeldBought+bought(held)
+			l.work()
+			if l.Verdict == "too_early" {
+				continue
+			}
+			called = called || l.Verdict != "no_difference_seen"
+			p, q := float64(l.ShownBought)/float64(l.Shown), float64(l.HeldBought)/float64(l.Held)
+			calledPlain = calledPlain || math.Abs(p-q) > 1.96*math.Sqrt(p*(1-p)/float64(l.Shown)+q*(1-q)/float64(l.Held))
+		}
+		if called {
+			wrong++
+		}
+		if calledPlain {
+			plain++
+		}
+	}
+	t.Logf("wrong calls: %.1f%%, with a plain range: %.1f%%", 100*float64(wrong)/tests, 100*float64(plain)/tests)
+	if wrong > tests/20 || plain < tests/10 {
+		t.Fail()
 	}
 }

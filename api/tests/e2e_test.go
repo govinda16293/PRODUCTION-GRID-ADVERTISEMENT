@@ -15,6 +15,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"net"
 	"net/http"
@@ -757,6 +759,29 @@ func TestPlatform(t *testing.T) {
 		decide(409, "What the admin saw before an edit")
 		decide(200, "Call 98765 43210")
 		eventually(t, 10*time.Second, "approved ad", func() bool { a := ad(t, slot, page, phone); return a != nil && a.Title == "Call 98765 43210" })
+		// A picture is looked at too, and lives here, so it cannot change afterwards.
+		pic := func(want int, kind string, file []byte) obj {
+			t.Helper()
+			return ravi.call(want, "POST", apiURL+"/api/images", file, "Content-Type", kind)
+		}
+		var png8 bytes.Buffer
+		if err := png.Encode(&png8, image.NewGray(image.Rect(0, 0, 8, 8))); err != nil {
+			t.Fatal(err)
+		}
+		pic(415, "image/svg+xml", []byte("<svg/>"))
+		pic(400, "image/jpeg", png8.Bytes())
+		pic(400, "image/png", png8.Bytes()[:40])
+		pic(413, "image/png", append(png8.Bytes(), make([]byte, 300_000)...))
+		withPic := campaign("Call 98765 43210", 400, 50_00)
+		withPic["image_url"] = "https://elsewhere.example.com/a.png"
+		ravi.call(400, "PUT", apiURL+"/api/campaigns/"+id, withPic)
+		withPic["title"], withPic["image_url"] = "Tutors at home", pic(201, "image/png", png8.Bytes())["image_url"]
+		if c := ravi.call(200, "PUT", apiURL+"/api/campaigns/"+id, withPic); c["review_status"] != "pending" {
+			t.Fatal(c)
+		}
+		if _, _, b := get(t, withPic["image_url"].(string), "", phone); !bytes.Equal(b, png8.Bytes()) {
+			t.Fatal("another picture came back")
+		}
 		swapped := ravi.call(200, "PUT", apiURL+"/api/campaigns/"+id, campaign("Guaranteed returns", 400, 50_00))
 		if swapped["review_status"] != "rejected" {
 			t.Fatal(swapped)

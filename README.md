@@ -165,6 +165,8 @@ admin has looked at it and marked it as checked.
 
 - **Page targeting.** Advertisers write patterns for pages to show on or avoid. Go checks them on save and Rust runs them on each request (`adserver/src/targeting.rs`).
 - **Ad review.** Patterns refuse claims such as "guaranteed returns" or "पैसा डबल", and hold phone numbers or shortened links for a person (`api/internal/policy/policy.go`). Styled letters, invisible characters and spellings such as "gu@r4nteed" are undone first. Admins add their own rules on the admin page, try them on running ads first, and need no new release. They cannot catch everything, so look at ads yourself too.
+- **Scams and restricted goods.** Ads are refused when they read like a fake bank message ("your KYC has expired"), ask for an OTP, offer a loan without checks, or sell betting, real-money games, alcohol, tobacco or disease cures. Loans, investments, income promises and government names wait for a person. These lists follow common Indian ad rules, but a lawyer has not checked them.
+- **Pictures.** No pattern can read one, so every ad with a picture waits for a person. Pictures are stored here under the hash of the file, so a reviewed one cannot be swapped.
 - **Website owners' wishes.** Each website can have patterns for ads it does not want.
 - **Speed.** All campaigns' patterns are checked in one pass over the page address, 256 at a time.
 - **Bots and devices.** Patterns on the browser's user agent (`adserver/src/targeting.rs`).

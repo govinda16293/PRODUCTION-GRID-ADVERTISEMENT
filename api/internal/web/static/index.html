@@ -131,7 +131,9 @@
         <label>Headline <input name="title" maxlength="60" required></label>
         <label>Text <textarea name="body" maxlength="140" rows="2" required></textarea></label>
         <label>Landing page <input name="landing_url" type="url" pattern="https://.+" placeholder="https://" required></label>
-        <label>Image address, optional <input name="image_url" type="url" pattern="https://.+" placeholder="https://"></label>
+        <label>Image, optional. PNG or JPEG up to 300 KB. A person looks at it before the ad runs <input id="image" type="file" accept="image/png,image/jpeg"></label>
+        <input name="image_url" type="hidden">
+        <button type="button" id="no-image" class="plain" hidden>Remove the image</button>
       </fieldset>
       <fieldset>
         <legend>Money</legend>

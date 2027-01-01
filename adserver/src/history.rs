@@ -119,7 +119,7 @@ impl Histories {
                  select i.shopper_hash, i.id, extract(epoch from i.created_at)::bigint, i.slot_id, i.campaign_id,
                         hashtextextended(coalesce(i.order_ref, i.id::text), 0), k.impression_id is not null
                  from fresh f join impressions i on i.id = f.id and i.personal
-                 left join clicks k on k.impression_id = i.id and k.reason not in ('bot', 'repeat_visitor')",
+                 left join clicks k on k.impression_id = i.id and k.reason not in ('bot', 'repeat_visitor', 'bad_price')",
                 &[&from],
             )
             .await?;

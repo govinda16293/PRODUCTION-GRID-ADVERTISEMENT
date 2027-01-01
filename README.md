@@ -102,7 +102,7 @@ You need Docker. This uses a pretend Razorpay and a mail catcher, so no account
 is needed, no money moves and no real email is sent.
 
 ```sh
-cp .env.example .env
+sh ops/make-env.sh
 docker compose --profile demo up --build
 ```
 
@@ -175,8 +175,8 @@ dashboard, one for ads), a Razorpay account and an SMTP mail account.
 
 1. In the Razorpay dashboard, turn on automatic capture and create API keys. Do everything below with test keys (`rzp_test_`) first.
 2. Add a webhook to `https://DASHBOARD-DOMAIN/api/razorpay/webhook` for `payment.captured`, `order.paid` and `refund.processed`, with a random secret.
-3. In `.env`, set the three `RAZORPAY_` keys, both `https://` addresses, the mail settings, the `SELLER_` settings if you have a GST number, and the last three lines. Delete `RAZORPAY_BASE_URL`, `RAZORPAY_CHECKOUT_JS` and `SMTP_INSECURE`. Never put `.env` in git.
-4. Set new random values for `POSTGRES_PASSWORD`, `ADMIN_TOKEN`, `TOKEN_SECRET` and `SHOPPER_SECRET`, each from `openssl rand -hex 32`.
+3. Make `.env` with `sh ops/make-env.sh`, which also creates random secrets. In it, set the three `RAZORPAY_` keys, both `https://` addresses, the mail settings, the `SELLER_` settings if you have a GST number, and the last three lines. Delete `RAZORPAY_BASE_URL`, `RAZORPAY_CHECKOUT_JS` and `SMTP_INSECURE`. Never put `.env` in git.
+4. Use secrets that no other server has. `POSTGRES_PASSWORD`, `ADMIN_TOKEN`, `TOKEN_SECRET` and `SHOPPER_SECRET` each need their own, such as from `openssl rand -hex 32`. Both servers refuse to start with the example values.
 5. `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`
 6. Add money, refund it from the Razorpay dashboard, and check that the wallet follows both times.
 7. Switch to live keys. The API refuses to start with live keys while any demo setting is left.

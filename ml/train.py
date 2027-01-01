@@ -59,7 +59,7 @@ select extract(epoch from i.created_at)::float8, i.campaign_id::text, i.slot_id:
        extract(epoch from k.created_at)::float8, case when i.personal then i.shopper_hash end,
        coalesce(i.order_ref, i.id::text)
 from impressions i
-left join clicks k on k.impression_id = i.id and k.reason not in ('bot', 'repeat_visitor')
+left join clicks k on k.impression_id = i.id and k.reason not in ('bot', 'repeat_visitor', 'bad_price')
 where i.created_at < now() - interval '1 hour'
   and (i.created_at > now() - make_interval(days => %(days)s)
        or i.personal and i.created_at > now() - make_interval(days => %(days)s + %(history)s))

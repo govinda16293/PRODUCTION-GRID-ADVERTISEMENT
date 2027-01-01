@@ -259,15 +259,31 @@ function preview() {
   $("p-title").textContent = fields.title.value || "Your headline here";
   $("p-body").textContent = fields.body.value || "Say what you sell and why to click.";
   const src = fields.image_url.value;
-  $("p-image").hidden = !/^https:\/\/.+/.test(src);
+  $("p-image").hidden = $("no-image").hidden = !src;
   if (!$("p-image").hidden && $("p-image").src !== src) $("p-image").src = src;
 }
 $("p-image").onerror = () => { $("p-image").hidden = true; };
 form.oninput = preview;
 
+// The file goes up as soon as it is chosen. The ad keeps only its address.
+$("image").onchange = (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  act(e.target, async () => {
+    e.target.value = "";
+    const res = await fetch("/api/images", { method: "POST", headers: { "Content-Type": file.type }, body: file });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(data.error || "The image did not arrive. Try again."), { status: res.status });
+    fields.image_url.value = data.image_url;
+    preview();
+  });
+};
+$("no-image").onclick = () => { fields.image_url.value = ""; preview(); };
+
 function openEditor(c) {
   editing = c?.id ?? null;
   form.reset();
+  fields.image_url.value = ""; // reset() leaves hidden fields alone
   $("try-result").textContent = "";
   $("codes-note").textContent = c && c.codes_left + c.codes_claimed > 0
     ? `${c.codes_left.toLocaleString("en-IN")} codes left, ${c.codes_claimed.toLocaleString("en-IN")} given out. Codes you add here join them.`

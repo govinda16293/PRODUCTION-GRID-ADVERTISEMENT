@@ -96,6 +96,8 @@ func (a *App) Handler() http.Handler {
 	user("GET /api/wallet/ledger", a.ledger)
 	mux.Handle("POST /api/razorpay/webhook", wrap(a.webhook))
 
+	mux.Handle("POST /api/images", wrap(a.signedIn(a.verified(a.uploadImage))))
+	mux.Handle("GET /images/{id}", wrap(a.showImage))
 	user("GET /api/campaigns", a.listCampaigns)
 	user("POST /api/campaigns", a.verified(a.saveCampaign))
 	user("PUT /api/campaigns/{id}", a.verified(a.saveCampaign))

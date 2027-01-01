@@ -57,8 +57,6 @@ func (c *campaignInput) check() error {
 		return bad("Enter ad text of up to 140 characters")
 	case !httpsURL(c.LandingURL):
 		return bad("The landing page must be a full https:// address")
-	case c.ImageURL != "" && !httpsURL(c.ImageURL):
-		return bad("The image must be a full https:// address")
 	case c.BidPaise < 100 || c.BidPaise > 10000_00:
 		return bad("Bid between ₹1 and ₹10,000 per click")
 	case c.DailyBudgetPaise < c.BidPaise || c.DailyBudgetPaise > 1_00_00_000_00:
@@ -158,7 +156,21 @@ func (a *App) saveCampaign(w http.ResponseWriter, r *http.Request, advertiser st
 		if err != nil {
 			return err
 		}
+		if in.ImageURL != "" {
+			// The new time keeps the clean-up from removing it before the ad is saved.
+			err := tx.QueryRow(r.Context(), `update images set used_at = now() where $1 || id = $2 returning id`, a.imageURL(""), in.ImageURL).Scan(new(string))
+			if errors.Is(err, pgx.ErrNoRows) {
+				return bad("Upload the image first")
+			}
+			if err != nil {
+				return err
+			}
+		}
 		review, notes := policy.Review(in.Title, in.Body+"\n"+in.RewardText, in.LandingURL, rules)
+		if in.ImageURL != "" && review != policy.Rejected {
+			// No pattern can read a picture.
+			review, notes = policy.Pending, append(notes, "Has an image, so a person looks at it")
+		}
 		args := []any{advertiser, in.Name, in.Title, in.Body, in.ImageURL, in.LandingURL, in.BidPaise,
 			in.DailyBudgetPaise, in.Include, in.Exclude, in.Device, review, notes,
 			*in.FrequencyCap, in.Pacing, in.HoldoutPct, in.RewardText, in.RewardSharedCode}

@@ -128,13 +128,43 @@ and prediction with the Rust test cases. Its data comes from
 - **Daily limit.** One shopper sees a campaign 3 times a day unless the advertiser sets another number. Copies of the ad server learn of each other's views within about two seconds, so the limit can be passed by a view or two in that time.
 - **Even pacing.** A campaign spends no faster than the day passes, plus a tenth of its budget. Advertisers can turn it off.
 - **Lift tests.** An advertiser can hold an ad back from a share of shoppers. Both groups are written down when the ad wins the auction. The advertiser's server sends its sales to `POST /api/conversions`, and the results compare buyers in the two groups over seven days, with a 95% range. With fewer than 10 buyers in a group it says that it is too early.
-- **Shopper ids.** Limits work best, and lift tests only, when the website and the advertiser send the SHA-256 of the shopper's phone number. The platform keeps only a keyed hash of that, made with `SHOPPER_SECRET`, and deletes lift and sales records after 180 days. Such ids are still personal data, so check consent under India's DPDP Act before using them.
+- **Shopper ids.** Limits work best, and lift tests only, when the shop says who the shopper is in a [signed token](#telling-hoarding-who-the-shopper-is) and the advertiser sends the same id with its sales. The id is the SHA-256 of the phone number. The platform keeps only a keyed hash of that, made with `SHOPPER_SECRET`, and deletes lift and sales records after 180 days. Such ids are still personal data, so check consent under India's DPDP Act before using them.
 
 ## Websites run by their owners
 
 Any account can add a website at `/sites.html`. The owner proves the domain with a
 DNS TXT record, then chooses brands, blocks ads by regex, sets a smallest order
 value, stops ads at any time, and sees what each order showed and earned.
+
+### Telling Hoarding who the shopper is
+
+The ad server is open to everyone, so it believes nothing about a shopper that comes
+from the page. The shop's own server signs a short-lived token with the shop's key,
+which the owner sees on `/sites.html`, and prints it into `data-ad-token`. Any JWT
+library can do it. In Node:
+
+```js
+const { createHash, createHmac } = require("node:crypto");
+const b64 = (x) => Buffer.from(x).toString("base64url");
+
+function adToken(key, phone, agreed, order, rupees) {
+  const claims = {
+    sub: createHash("sha256").update(phone).digest("hex"), // phone such as +919876543210
+    exp: Math.floor(Date.now() / 1000) + 600,              // at most 15 minutes ahead
+    personal: agreed,                                      // may past orders choose the ad?
+    order, amount: rupees,
+  };
+  const body = b64('{"alg":"HS256","typ":"JWT"}') + "." + b64(JSON.stringify(claims));
+  return body + "." + createHmac("sha256", key).update(body).digest("base64url");
+}
+```
+
+Without a token the page still gets an ad, and the daily limit follows the browser
+for a day instead of the shopper.
+
+A signature proves which shop sent an id, not that the shopper agreed, and anyone can
+run a shop here. So a shop's tokens reach only what happened in that shop, until an
+admin has looked at it and marked it as checked.
 
 ## Where regex is used
 
@@ -207,7 +237,8 @@ within about two seconds. The model itself is trained once a day.
 
 **Consent and deletion**
 
-- History is used and learned from only when the shop sends `data-ad-personal="1"`, which it may do only if the shopper agreed. Without it the shopper gets the same ad as everyone else.
+- History is used and learned from only when the shop's signed token says `personal: true`, which it may do only if the shopper agreed. Without it the shopper gets the same ad as everyone else.
+- History from other shops is used only between shops that an admin has checked. Their question to the shopper must say that orders in other shops count.
 - An ad picked this way says "Ad, picked using your past orders".
 - Sales that brands report are never used, so no brand's customer list helps another brand.
 - A pattern is learned only from 20 or more different shoppers.

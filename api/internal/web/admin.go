@@ -266,9 +266,10 @@ func (a *App) listPublishers(w http.ResponseWriter, r *http.Request) error {
 		PaidPaise  int64      `json:"paid_paise"`
 		LastPayout *time.Time `json:"last_payout_at"`
 		Block      []string   `json:"block_patterns"`
+		Checked    bool       `json:"checked"`
 	}
 	rows, err := a.db.Query(r.Context(), `select p.id::text, p.name, p.domain, p.share_bps, p.balance_paise,
-		coalesce(-sum(l.amount_paise), 0)::bigint, max(l.created_at), p.block_patterns
+		coalesce(-sum(l.amount_paise), 0)::bigint, max(l.created_at), p.block_patterns, p.checked
 		from publishers p left join publisher_ledger l on l.publisher_id = p.id and l.kind = 'payout'
 		group by p.id order by p.balance_paise desc limit 500`)
 	if err != nil {
@@ -318,6 +319,36 @@ func (a *App) recordPayout(w http.ResponseWriter, r *http.Request) error {
 		return bad("That is more than this website is owed")
 	case "already_recorded":
 		return userError{http.StatusConflict, "A payout with this reference is already recorded"}
+	}
+	return reply(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// checkPublisher notes that an admin looked at a shop and trusts it. It then uses,
+// and adds to, shoppers' history from other checked shops. A shop's signature proves who sent a shopper's id, not that the
+// shopper agreed, so a person has to look at the shop first.
+func (a *App) checkPublisher(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Checked bool `json:"checked"`
+	}
+	if err := read(r, &in); err != nil {
+		return err
+	}
+	id := r.PathValue("id")
+	if uuid.Validate(id) != nil {
+		return errNotFound
+	}
+	err := pgx.BeginFunc(r.Context(), a.db, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(r.Context(), `update publishers set checked = $2 where id = $1`, id, in.Checked)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errNotFound
+		}
+		return a.audit(r, tx, "check_site", id, in)
+	})
+	if err != nil {
+		return err
 	}
 	return reply(w, http.StatusOK, map[string]bool{"ok": true})
 }

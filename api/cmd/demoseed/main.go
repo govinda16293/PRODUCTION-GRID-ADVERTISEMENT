@@ -140,7 +140,7 @@ func seed(ctx context.Context, tx pgx.Tx) error {
 		owner, string(hash), first)
 	for _, w := range websites {
 		w.id, w.slot = id("website", w.domain), id("slot", w.domain)
-		b.Queue(`insert into publishers (id, name, domain, share_bps, block_patterns, created_at, owner_id) values ($1, $2, $3, $4, $5, $6, $7)`,
+		b.Queue(`insert into publishers (id, name, domain, share_bps, block_patterns, created_at, owner_id, checked) values ($1, $2, $3, $4, $5, $6, $7, true)`,
 			w.id, w.name, w.domain, share, list(w.block), first, owner)
 		b.Queue(`insert into slots (id, publisher_id, name, floor_paise) values ($1, $2, 'Payment success page', $3)`, w.slot, w.id, floor)
 	}

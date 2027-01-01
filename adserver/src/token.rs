@@ -61,6 +61,15 @@ impl Signer {
         (now - t.issued <= LIFE_SECONDS).then_some(t)
     }
 
+    pub fn verify(&self, message: &[u8], sig: &[u8]) -> bool {
+        self.mac(message).verify_slice(sig).is_ok()
+    }
+
+    /// The key a shop signs its shopper tokens with. The API shows it to the owner.
+    pub fn shop_key(&self, shop: &str, version: i32) -> String {
+        B64.encode(self.mac(format!("shop key\n{shop}\n{version}").as_bytes()).finalize().into_bytes())
+    }
+
     /// Turns a website's shopper id into ours. The API makes the same hash from
     /// the ids that advertisers send with their sales.
     pub fn shopper(&self, id: &str) -> String {

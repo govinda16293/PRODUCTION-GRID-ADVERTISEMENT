@@ -1,7 +1,7 @@
 // Publishers add this script and one <div data-ad-slot="..."> per ad.
-// Optional: data-ad-shopper (SHA-256 of the phone number, such as +919876543210,
-// in hex), data-ad-order (the order number), data-ad-amount (in rupees) and
-// data-ad-personal="1", only if the shopper agreed to ads picked from their orders.
+// Optional: data-ad-order (the order number), data-ad-amount (in rupees) and
+// data-ad-token, which your own server signs to say who the shopper is. README.md
+// shows how. Never put a phone number, or a hash of one, in the page.
 (() => {
   const server = new URL(document.currentScript.src).origin;
 
@@ -51,12 +51,12 @@
   function fill() {
     for (const box of document.querySelectorAll("[data-ad-slot]:not([data-ad-done])")) {
       box.dataset.adDone = "";
-      const query = new URLSearchParams({ slot: box.dataset.adSlot, url: location.href });
-      for (const key of ["shopper", "order", "amount", "personal"]) {
+      const form = new URLSearchParams({ slot: box.dataset.adSlot, url: location.href });
+      for (const key of ["order", "amount", "token"]) {
         const value = box.dataset[`ad${key[0].toUpperCase()}${key.slice(1)}`];
-        if (value) query.set(key, value);
+        if (value) form.set(key, value);
       }
-      fetch(`${server}/v1/ad?${query}`)
+      fetch(`${server}/v1/ad`, { method: "POST", body: form })
         .then((res) => (res.status === 200 ? res.json() : null))
         .then((ad) => ad && render(box, ad))
         .catch(() => {});

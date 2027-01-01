@@ -1,6 +1,6 @@
 //! An in-memory copy of what can be served, refreshed every couple of seconds.
 
-use crate::{ctr::Model, history::Histories, seen::{OVERLAP_SECONDS, Seen}, targeting::{Book, Places, Targeting}};
+use crate::{ctr::Model, history::Histories, seen::{OVERLAP_SECONDS, Seen}, targeting::{Book, Places, Targeting}, token::Signer};
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
@@ -13,6 +13,11 @@ use std::{
 use uuid::Uuid;
 
 pub struct Slot {
+    pub shop: Uuid,
+    /// Checks the shop's shopper tokens.
+    pub key: Signer,
+    /// An admin checked this shop, so its history mixes with that of other such shops.
+    pub checked: bool,
     pub domain: String,
     pub floor_paise: i64,
     /// Ads whose words or landing page match are kept off this website.
@@ -34,6 +39,11 @@ impl Slot {
 
     pub fn takes_brand(&self, advertiser: &str) -> bool {
         !self.refused.contains(advertiser) && (!self.chosen_only || self.allowed.contains(advertiser))
+    }
+
+    /// Whether what happened in the ad space `of` may be used for ads in this one.
+    pub fn may_use(&self, of: Option<&Slot>) -> bool {
+        of.is_some_and(|o| o.shop == self.shop || (o.checked && self.checked))
     }
 
     /// An order of unknown value does not count as large enough.
@@ -87,6 +97,7 @@ type Patterns = (Vec<String>, Vec<String>);
 pub struct Inventory {
     pool: deadpool_postgres::Pool,
     model_path: PathBuf,
+    shoppers: Signer,
     snapshot: RwLock<Arc<Snapshot>>,
     model: RwLock<Arc<Option<Model>>>,
     refreshed: AtomicI64,
@@ -95,10 +106,11 @@ pub struct Inventory {
 }
 
 impl Inventory {
-    pub fn new(pool: deadpool_postgres::Pool, model_path: PathBuf) -> Self {
+    pub fn new(pool: deadpool_postgres::Pool, model_path: PathBuf, shoppers: Signer) -> Self {
         Self {
             pool,
             model_path,
+            shoppers,
             snapshot: RwLock::default(),
             model: RwLock::new(Arc::new(None)),
             refreshed: AtomicI64::new(0),
@@ -209,14 +221,17 @@ impl Inventory {
         }
         let mut slots = HashMap::new();
         for r in db
-            .query("select s.id, p.domain, s.floor_paise, p.block_patterns, p.min_order_paise, p.brand_mode = 'chosen', p.id
+            .query("select s.id, p.domain, s.floor_paise, p.block_patterns, p.min_order_paise, p.brand_mode = 'chosen', p.id,
+                        p.shopper_key_version, p.checked
                  from slots s join publishers p on p.id = s.publisher_id where p.status = 'active'", &[])
             .await?
         {
             let id: Uuid = r.get(0);
             if let Some(blocked) = targeting("ad space", id, (vec![], r.get(3))) {
-                let (allowed, refused) = brands.get(&r.get(6)).cloned().unwrap_or_default();
+                let shop: Uuid = r.get(6);
+                let (allowed, refused) = brands.get(&shop).cloned().unwrap_or_default();
                 slots.insert(id, Slot {
+                    shop, key: Signer::new(&self.shoppers.shop_key(&shop.to_string(), r.get(7))), checked: r.get(8),
                     domain: r.get(1), floor_paise: r.get(2), blocked, min_order_paise: r.get(4), chosen_only: r.get(5), allowed, refused, welcome: OnceLock::new(),
                 });
             }

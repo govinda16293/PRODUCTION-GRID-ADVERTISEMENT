@@ -9,15 +9,16 @@ mod limits;
 mod metrics;
 mod pick;
 mod seen;
+mod shop_token;
 mod targeting;
 mod token;
 
 use axum::{
-    Json, Router,
-    extract::{ConnectInfo, Query, State},
+    Form, Json, Router,
+    extract::{ConnectInfo, DefaultBodyLimit, Query, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Redirect, Response},
-    routing::get,
+    routing::{get, post},
 };
 use inventory::Inventory;
 use limits::Limiter;
@@ -99,7 +100,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     let metrics = Metrics::new()?;
     let app = Arc::new(App {
-        inventory: Inventory::new(pool.clone(), or("MODEL_PATH", "model.json").into()),
+        inventory: Inventory::new(pool.clone(), or("MODEL_PATH", "model.json").into(), Signer::new(&shopper_secret)),
         lift: lift::start(pool.clone(), metrics.failure_counter()),
         pool,
         signer: Signer::new(&secret),
@@ -118,7 +119,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     tokio::spawn(async move { background.inventory.histories.follow_forever(&background.pool).await });
 
     let router = Router::new()
-        .route("/v1/ad", get(serve))
+        .route("/v1/ad", post(serve).layer(DefaultBodyLimit::max(16 * 1024)))
         .route("/v1/impression", get(impression))
         .route("/v1/click", get(click))
         .route("/v1/tag.js", get(tag))
@@ -145,32 +146,26 @@ fn text<'a>(headers: &'a HeaderMap, name: header::HeaderName) -> &'a str {
     headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or("")
 }
 
+/// The page sends this as a form. Only what is inside the token says anything
+/// about the shopper, because anyone can send the rest.
 #[derive(Deserialize)]
-struct AdQuery {
+struct AdRequest {
     slot: Uuid,
     url: String,
-    /// SHA-256 of the shopper's phone number, as 64 hex characters.
-    shopper: Option<String>,
     order: Option<String>,
     /// The order's value in rupees.
     amount: Option<f64>,
-    /// "1" when the shopper agreed to ads picked from their past orders.
-    personal: Option<String>,
+    /// See `shop_token`.
+    token: Option<String>,
 }
 
-impl AdQuery {
-    fn shopper(&self) -> Option<&str> {
-        self.shopper.as_deref().filter(|s| s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
-    }
+fn order_ref(s: String) -> Option<String> {
+    let ok = (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-./#".contains(&b));
+    ok.then_some(s)
+}
 
-    fn order(&self) -> Option<String> {
-        let ok = |s: &&str| (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-./#".contains(&b));
-        self.order.as_deref().filter(ok).map(str::to_owned)
-    }
-
-    fn amount_paise(&self) -> Option<i64> {
-        self.amount.filter(|a| (0.0..1e11).contains(a)).map(|a| (a * 100.0).round() as i64)
-    }
+fn to_paise(rupees: f64) -> Option<i64> {
+    (0.0..1e11).contains(&rupees).then(|| (rupees * 100.0).round() as i64)
 }
 
 #[derive(Serialize)]
@@ -204,14 +199,14 @@ async fn serve(
     State(app): Shared,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
-    Query(q): Query<AdQuery>,
+    Form(q): Form<AdRequest>,
 ) -> Response {
     let started = Instant::now();
     if !app.ad_limit.allow(&app.ip(&headers, peer)) {
         app.metrics.ad("limited", started);
         return (StatusCode::TOO_MANY_REQUESTS, [CORS, NO_STORE]).into_response();
     }
-    match choose(&app, &headers, peer, &q) {
+    match choose(&app, &headers, peer, q) {
         Some(ad) => {
             app.metrics.ad("filled", started);
             ([CORS, NO_STORE], Json(ad)).into_response()
@@ -223,11 +218,14 @@ async fn serve(
     }
 }
 
-fn choose(app: &App, headers: &HeaderMap, peer: SocketAddr, q: &AdQuery) -> Option<Ad> {
+fn choose(app: &App, headers: &HeaderMap, peer: SocketAddr, q: AdRequest) -> Option<Ad> {
     let snapshot = app.inventory.snapshot();
     let slot = snapshot.slots.get(&q.slot)?;
     let (page, host) = targeting::page_key(&q.url)?;
-    if !targeting::host_allowed(&host, &slot.domain) || !slot.takes_order(q.amount_paise()) {
+    let issued = now();
+    let signed = q.token.as_deref().and_then(|t| shop_token::open(t, &slot.key, issued));
+    let amount = signed.as_ref().and_then(|s| s.amount).or(q.amount).and_then(to_paise);
+    if !targeting::host_allowed(&host, &slot.domain) || !slot.takes_order(amount) {
         return None;
     }
     // Browsers set Origin themselves, so a copied slot id fails on another site.
@@ -242,19 +240,18 @@ fn choose(app: &App, headers: &HeaderMap, peer: SocketAddr, q: &AdQuery) -> Opti
         return None;
     }
     let device = targeting::device(agent);
-    let issued = now();
     let hour = ((issued + IST_OFFSET) / 3600 % 24) as u8;
 
     let model = app.inventory.model();
     let slot_text = q.slot.to_string();
-    let shopper = q.shopper().map(|id| app.shoppers.shopper(id));
+    let shopper = signed.as_ref().map(|s| app.shoppers.shopper(&s.sub));
     let seen = match &shopper {
         Some(s) => app.inventory.seen.by(s, ist_day(issued)),
         None => app.inventory.seen.by(&app.visitor(headers, peer), ist_day(issued)),
     };
-    let agreed = shopper.is_some() && q.personal.as_deref() == Some("1");
+    let agreed = signed.as_ref().is_some_and(|s| s.personal);
     let past = match &shopper {
-        Some(s) if agreed => app.inventory.histories.of(s, issued),
+        Some(s) if agreed => app.inventory.histories.of(s, issued, |of| slot.may_use(snapshot.slots.get(&of))),
         _ => Default::default(),
     };
     let ranker = model.as_ref().as_ref().map(|m| m.ranker(&slot_text, device, hour, &past));
@@ -299,7 +296,7 @@ fn choose(app: &App, headers: &HeaderMap, peer: SocketAddr, q: &AdQuery) -> Opti
         issued,
         personal: agreed,
         shopper,
-        order: q.order(),
+        order: signed.and_then(|s| s.order).or(q.order).and_then(order_ref),
     });
     Some(Ad {
         title: c.title.clone(),

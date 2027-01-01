@@ -260,7 +260,14 @@ type adResult struct {
 
 // get acts as one visitor's browser. It does not follow redirects.
 func get(t *testing.T, address, ip, agent string, headers ...string) (int, string, []byte) {
-	req, _ := http.NewRequest("GET", address, nil)
+	return send(t, "GET", address, "", ip, agent, headers...)
+}
+
+func send(t *testing.T, method, address, form, ip, agent string, headers ...string) (int, string, []byte) {
+	req, _ := http.NewRequest(method, address, strings.NewReader(form))
+	if form != "" {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
 	req.Header.Set("User-Agent", agent)
 	req.Header.Set("X-Forwarded-For", ip)
 	for i := 0; i < len(headers); i += 2 {
@@ -281,8 +288,9 @@ func ad(t *testing.T, slot, page, agent string, headers ...string) *adResult {
 	return adFor(t, slot, page, "", agent, headers...)
 }
 
+// adFor asks like tag.js does. more holds extra form fields, such as "&amount=600".
 func adFor(t *testing.T, slot, page, more, agent string, headers ...string) *adResult {
-	status, _, b := get(t, adsURL+"/v1/ad?slot="+slot+"&url="+url.QueryEscape(page)+more, "198.51.100.1", agent, headers...)
+	status, b := ask(t, slot, page, more, "198.51.100.1", agent, headers...)
 	if status != 200 {
 		return nil
 	}
@@ -291,6 +299,24 @@ func adFor(t *testing.T, slot, page, more, agent string, headers ...string) *adR
 		t.Error(err)
 	}
 	return &a
+}
+
+func ask(t *testing.T, slot, page, more, ip, agent string, headers ...string) (int, []byte) {
+	status, _, b := send(t, "POST", adsURL+"/v1/ad", "slot="+slot+"&url="+url.QueryEscape(page)+more, ip, agent, headers...)
+	return status, b
+}
+
+// shopToken signs who the shopper is, as a shop's own server would.
+func shopToken(key string, claims obj) string {
+	b64 := base64.RawURLEncoding.EncodeToString
+	if claims["exp"] == nil {
+		claims["exp"] = time.Now().Add(5 * time.Minute).Unix()
+	}
+	body, _ := json.Marshal(claims)
+	signed := b64([]byte(`{"alg":"HS256","typ":"JWT"}`)) + "." + b64(body)
+	m := hmac.New(sha256.New, []byte(key))
+	m.Write([]byte(signed))
+	return "&token=" + signed + "." + b64(m.Sum(nil))
 }
 
 // openDNS is a DNS server that answers TXT questions from records.
@@ -764,7 +790,10 @@ func TestPlatform(t *testing.T) {
 		mira.call(200, "POST", apiURL+"/api/wallet/verify", obj{"order_id": order, "payment_id": payment, "signature": sig})
 	}
 	const done = "https://dukaan.example.com/order/success"
-	var shopSite, shopSlot, tea string
+	var shopSite, shopSlot, shopKey, tea string
+	who := func(n int, personal bool) string {
+		return shopToken(shopKey, obj{"sub": shopperID(n), "personal": personal})
+	}
 	settings := func(status, mode string, minOrder int64, block ...string) obj {
 		return obj{"status": status, "brand_mode": mode, "min_order_paise": minOrder, "block_patterns": block}
 	}
@@ -793,6 +822,13 @@ func TestPlatform(t *testing.T) {
 
 		s := owner.call(200, "GET", apiURL+"/api/sites", nil)["sites"].([]any)[0].(obj)
 		shopSite, shopSlot = s["id"].(string), s["slot_id"].(string)
+		keys := apiURL + "/api/sites/" + shopSite + "/shopper-key"
+		mira.call(404, "POST", keys, obj{})
+		first := owner.call(200, "POST", keys, obj{})["key"]
+		shopKey = owner.call(200, "POST", keys, obj{"renew": true})["key"].(string)
+		if first == shopKey || owner.call(200, "POST", keys, obj{})["key"] != shopKey {
+			t.Fatal("the key was not replaced")
+		}
 		mira.call(404, "PUT", apiURL+"/api/sites/"+shopSite, settings("paused", "open", 0))
 		mira.call(404, "GET", apiURL+"/api/sites/"+shopSite+"/brands", nil)
 		owner.call(400, "PUT", apiURL+"/api/sites/"+shopSite, settings("active", "open", 0, "("))
@@ -832,7 +868,7 @@ func TestPlatform(t *testing.T) {
 			t.Helper()
 			var a *adResult
 			eventually(t, 10*time.Second, "ad with a reward", func() bool {
-				a = adFor(t, shopSlot, done, "&order="+order+"&shopper="+shopperID(n), phone)
+				a = adFor(t, shopSlot, done, shopToken(shopKey, obj{"sub": shopperID(n), "order": order}), phone)
 				return a != nil && a.Reward == "₹100 <off>"
 			})
 			ip := fmt.Sprintf("203.0.113.%d", 100+n)
@@ -875,22 +911,29 @@ func TestPlatform(t *testing.T) {
 
 	t.Run("frequency cap", func(t *testing.T) {
 		mira.call(200, "PUT", apiURL+"/api/campaigns/"+tea, teaAd(2, 0, ""))
-		who := "&shopper=" + shopperID(50)
+		capped := who(50, false)
 		time.Sleep(5 * time.Second)
 		for i := range 2 {
-			a := adFor(t, shopSlot, done, who, phone)
+			a := adFor(t, shopSlot, done, capped, phone)
 			if a == nil {
 				t.Fatalf("no ad for view %d", i+1)
 			}
 			get(t, a.ImpressionURL, "203.0.113.150", phone)
 			get(t, a.ImpressionURL, "203.0.113.150", phone) // the same view again does not count
 		}
-		if adFor(t, shopSlot, done, who, phone) != nil {
+		if adFor(t, shopSlot, done, capped, phone) != nil {
 			t.Fatal("shown a third time")
 		}
 		time.Sleep(3 * time.Second) // views read back from the database are the same views
-		if adFor(t, shopSlot, done, "&shopper="+shopperID(51), phone) == nil {
+		if adFor(t, shopSlot, done, who(51, false), phone) == nil {
 			t.Fatal("the cap reached another shopper")
+		}
+		// A hash typed into the page, or signed with a wrong, old or expired token, is nobody.
+		for _, forged := range []string{"&shopper=" + shopperID(50), shopToken("guess", obj{"sub": shopperID(50)}),
+			shopToken(shopKey, obj{"sub": shopperID(50), "exp": time.Now().Unix() - 1}), shopToken(shopKey, obj{"sub": shopperID(50), "exp": time.Now().Unix() + 3600})} {
+			if adFor(t, shopSlot, done, forged, phone) == nil {
+				t.Error("believed", forged)
+			}
 		}
 		// Views that another copy of the ad server saved count too.
 		m := hmac.New(sha256.New, []byte(shopperSecret))
@@ -901,7 +944,7 @@ func TestPlatform(t *testing.T) {
 			t.Fatal(err)
 		}
 		eventually(t, 10*time.Second, "cap from other copies", func() bool {
-			return adFor(t, shopSlot, done, "&shopper="+shopperID(52), phone) == nil
+			return adFor(t, shopSlot, done, who(52, false), phone) == nil
 		})
 	})
 
@@ -923,8 +966,8 @@ func TestPlatform(t *testing.T) {
 		}
 		model(fmt.Sprintf(`"clicked=%s>%s": 3`, tea, lampID))
 		time.Sleep(5 * time.Second)
-		title := func(n int, more string) string {
-			a := adFor(t, shopSlot, done, "&shopper="+shopperID(n)+more, phone)
+		title := func(n int, agreed bool) string {
+			a := adFor(t, shopSlot, done, who(n, agreed), phone)
 			if a == nil {
 				return ""
 			}
@@ -933,9 +976,9 @@ func TestPlatform(t *testing.T) {
 			}
 			return a.Title
 		}
-		click := func(n int, more string) {
+		click := func(n int, agreed bool) {
 			t.Helper()
-			a := adFor(t, shopSlot, done, "&shopper="+shopperID(n)+more, phone)
+			a := adFor(t, shopSlot, done, who(n, agreed), phone)
 			if a == nil || a.Title != "Assam tea" {
 				t.Fatal("wanted the tea ad first", a)
 			}
@@ -944,20 +987,50 @@ func TestPlatform(t *testing.T) {
 			time.Sleep(4 * time.Second) // so that the click is read after the view
 			get(t, a.ClickURL, ip, phone)
 		}
-		const yes = "&personal=1"
-		click(60, yes)
-		click(61, "") // never agreed
-		eventually(t, 10*time.Second, "an ad picked from an earlier click", func() bool { return title(60, yes) == "Brass lamp" })
+		click(60, true)
+		click(61, false) // never agreed
+		eventually(t, 10*time.Second, "an ad picked from an earlier click", func() bool { return title(60, true) == "Brass lamp" })
 		for _, c := range []struct {
-			n    int
-			more string
-		}{{60, ""}, {60, "&personal=0"}, {61, yes}, {62, yes}} {
-			if got := title(c.n, c.more); got != "Assam tea" {
-				t.Errorf("shopper %d with %q got %q", c.n, c.more, got)
+			n      int
+			agreed bool
+		}{{60, false}, {61, true}, {62, true}} {
+			if got := title(c.n, c.agreed); got != "Assam tea" {
+				t.Errorf("shopper %d, agreed %v, got %q", c.n, c.agreed, got)
 			}
 		}
+		// Anyone can type these two into a page or a request.
+		if a := adFor(t, shopSlot, done, "&personal=1&shopper="+shopperID(60), phone); a == nil || a.Title != "Assam tea" || a.Personal {
+			t.Error("a stranger learned from someone's history", a)
+		}
 
-		open := adFor(t, shopSlot, done, "&shopper="+shopperID(60)+yes, phone)
+		// A shopper's history reaches another shop only when an admin checked both.
+		var other, otherSlot string
+		if err := db.QueryRow(ctx, `with p as (insert into publishers (name, domain, owner_id) select 'Other', 'other.example.com', owner_id from publishers where id = $1 returning id)
+			insert into slots (publisher_id, name) select id, 'done' from p returning publisher_id::text, id::text`, shopSite).Scan(&other, &otherSlot); err != nil {
+			t.Fatal(err)
+		}
+		otherKey := owner.call(200, "POST", apiURL+"/api/sites/"+other+"/shopper-key", obj{})["key"].(string)
+		elsewhere := func() string {
+			a := adFor(t, otherSlot, "https://other.example.com/", shopToken(otherKey, obj{"sub": shopperID(60), "personal": true}), phone)
+			if a == nil {
+				return ""
+			}
+			return a.Title
+		}
+		check := func(site string, checked bool) {
+			t.Helper()
+			nobody.call(200, "POST", apiURL+"/api/admin/publishers/"+site+"/checked", obj{"checked": checked}, "Authorization", "Bearer admin")
+		}
+		eventually(t, 10*time.Second, "the other shop", func() bool { return elsewhere() == "Assam tea" })
+		check(other, true)
+		time.Sleep(3 * time.Second)
+		if got := elsewhere(); got != "Assam tea" {
+			t.Error("history crossed from a shop that was not checked:", got)
+		}
+		check(shopSite, true)
+		eventually(t, 10*time.Second, "history from another checked shop", func() bool { return elsewhere() == "Brass lamp" })
+
+		open := adFor(t, shopSlot, done, who(60, true), phone)
 		forget := func(want int, shopper string, key string) obj {
 			t.Helper()
 			return nobody.call(want, "POST", apiURL+"/api/admin/shoppers/forget", obj{"shopper": shopper}, "Authorization", "Bearer "+key)
@@ -968,7 +1041,7 @@ func TestPlatform(t *testing.T) {
 		if n := forget(200, shopperID(60), "admin")["views"]; n != 1.0 {
 			t.Fatal("views forgotten:", n)
 		}
-		eventually(t, 10*time.Second, "a forgotten shopper", func() bool { return title(60, yes) == "Assam tea" })
+		eventually(t, 10*time.Second, "a forgotten shopper", func() bool { return title(60, true) == "Assam tea" })
 		get(t, open.ImpressionURL, "203.0.113.60", phone) // the ad that was already open
 		var known, unnamed int
 		if err := db.QueryRow(ctx, `select count(*) filter (where personal), count(*) filter (where shopper_hash is null)
@@ -985,7 +1058,7 @@ func TestPlatform(t *testing.T) {
 		shown := map[int]bool{}
 		for n := 200; n < 260; n++ {
 			for range 2 {
-				shown[n] = adFor(t, shopSlot, done, "&shopper="+shopperID(n), phone) != nil
+				shown[n] = adFor(t, shopSlot, done, who(n, false), phone) != nil
 			}
 		}
 		lift := func() obj { return mira.call(200, "GET", apiURL+"/api/campaigns/"+tea+"/lift", nil) }
@@ -1049,7 +1122,7 @@ func TestPlatform(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				status, _, _ := get(t, adsURL+"/v1/ad?slot="+slot+"&url="+url.QueryEscape(page), "198.51.100.99", phone)
+				status, _ := ask(t, slot, page, "", "198.51.100.99", phone)
 				mu.Lock()
 				seen[status]++
 				mu.Unlock()

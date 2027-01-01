@@ -9,5 +9,12 @@
       "shopper": "0000000000000000000000000000000000000000000000000000000000000000",
       "hash": "sm2pOQd5z-htfr8Ce7PjMow"
     }
-  ]
+  ],
+  "shop_token": {
+    "shop": "5b2f0c52-5c1f-4d0a-9f6e-0d5b8f0c1a11",
+    "version": 1,
+    "key": "beugbsSDlw3rFY8LxKjz9OfOX8rHCBHox-sO9ARt27M",
+    "exp": 1800000000,
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI5Yjc0Yzk4OTdiYWM3NzBmZmMwMjkxMDJhMjAwYzVkZTliNzRjOTg5N2JhYzc3MGZmYzAyOTEwMmEyMDBjNWRlIiwiZXhwIjoxODAwMDAwMDAwLCJwZXJzb25hbCI6dHJ1ZSwib3JkZXIiOiJBLTEiLCJhbW91bnQiOjY0OX0.x_7xMb0u7JFWzuOQS9gA7EcTxZzLHbI0QsoQRVNXlxk"
+  }
 }

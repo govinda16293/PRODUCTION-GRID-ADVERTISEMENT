@@ -83,7 +83,22 @@ async function show(s) {
   const orders = el("details", {}, el("summary", { textContent: "Which ad did an order show?" }), el("div", { className: "stack" }, lookUp, found));
   orders.ontoggle = () => { if (orders.open && !found.firstChild) act(find, load); };
 
-  const code = s.html.replace("></div>", `\n  data-ad-order="ORDER_NUMBER" data-ad-amount="ORDER_VALUE_IN_RUPEES"\n  data-ad-shopper="SHA256_OF_PHONE_NUMBER"\n  data-ad-personal="1 IF THE SHOPPER AGREED, OTHERWISE 0"></div>`);
+  const code = s.html.replace("></div>", `\n  data-ad-order="ORDER_NUMBER" data-ad-amount="ORDER_VALUE_IN_RUPEES"\n  data-ad-token="TOKEN_FROM_YOUR_SERVER"></div>`);
+  const key = el("pre", { hidden: true });
+  const keyButton = (text, renew, done) => {
+    const b = el("button", { className: "plain", textContent: text });
+    b.onclick = () => act(b, async () => {
+      key.textContent = (await api("POST", `/api/sites/${s.id}/shopper-key`, { renew })).key;
+      key.hidden = false;
+      say(done);
+    });
+    return b;
+  };
+  const tokens = el("div", { className: "stack" },
+    el("p", { textContent: "The order number and value are optional. So is the token, which says who the shopper is. It is needed for daily limits that follow a shopper, for lift tests, and for ads picked from past orders." }),
+    el("p", { textContent: "Your server makes the token: a JWT signed with HS256 and the key below. It holds sub (SHA-256 of the phone number), exp (at most 15 minutes from now), personal (true only if the shopper agreed), order and amount. Never put a phone number, or a hash of one, in the page." }),
+    el("div", {}, keyButton("Show the key", false, "Keep this key on your server, never in a page."), " ",
+      keyButton("Replace the key", true, "New key made. Tokens signed with the old one stop working within seconds.")), key);
   const figure = (name, value) => el("div", {}, el("dt", { textContent: name }), el("dd", { textContent: value }));
   return el("section", { className: "site" },
     el("div", { className: "row" }, el("div", {}, el("h2", { textContent: s.name }), el("p", { textContent: s.status === "active" ? s.domain : `${s.domain}: ads are stopped` })), stop),
@@ -93,7 +108,7 @@ async function show(s) {
     el("details", { open: brands.length <= 12 }, el("summary", { textContent: `Brands with running ads (${brands.length})` }), el("div", {}, table(["Brand", "Ad", "On your site", "Your rule"], brandRows))),
     orders,
     el("details", {}, el("summary", { textContent: "Code for your page" }), el("div", { className: "stack" },
-      el("p", { textContent: "Paste this into your payment success page. The three order details are optional. Send a hash of the phone number, never the number itself." }), el("pre", { textContent: code }))));
+      el("p", { textContent: "Paste this into your payment success page." }), el("pre", { textContent: code }), tokens)));
 }
 
 $("add").onsubmit = (e) => {

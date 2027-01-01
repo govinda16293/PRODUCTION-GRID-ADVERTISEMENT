@@ -223,7 +223,7 @@ impl Inventory {
         for r in db
             .query("select s.id, p.domain, s.floor_paise, p.block_patterns, p.min_order_paise, p.brand_mode = 'chosen', p.id,
                         p.shopper_key_version, p.checked
-                 from slots s join publishers p on p.id = s.publisher_id where p.status = 'active'", &[])
+                 from slots s join publishers p on p.id = s.publisher_id where p.status = 'active' and p.held_at is null", &[])
             .await?
         {
             let id: Uuid = r.get(0);

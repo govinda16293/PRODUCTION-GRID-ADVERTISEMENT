@@ -42,6 +42,7 @@ GSTIN {{.Seller.GSTIN}}</p>
   <tr class="total"><td>Total</td><td>{{rupees .Total}}</td></tr>
 </table>
 <p>Place of supply: {{.Buyer.State}} ({{.Buyer.StateCode}}). Tax is not payable on reverse charge.</p>
+{{if eq .Kind "credit_note"}}<p>The amount before tax is back in your wallet.</p>{{end}}
 {{if eq .Kind "tax_invoice"}}<p>Already paid from your wallet. Nothing is due.</p>{{end}}
 <small>Made by computer.</small>
 </body>

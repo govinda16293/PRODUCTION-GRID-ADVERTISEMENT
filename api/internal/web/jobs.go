@@ -16,6 +16,7 @@ func (a *App) Run(ctx context.Context) {
 	go every(ctx, "invoices", time.Hour, a.issueInvoices)
 	go every(ctx, "cleanup", time.Hour, a.cleanUp)
 	go every(ctx, "checks", time.Minute, a.checkBooks)
+	go every(ctx, "fraud", 5*time.Minute, a.holdStrangeSites)
 	every(ctx, "reconcile", 30*time.Second, a.reconcile)
 }
 
@@ -33,6 +34,28 @@ func every(ctx context.Context, name string, gap time.Duration, job func(context
 		case <-t.C:
 		}
 	}
+}
+
+// holdStrangeSites stops ads and payouts for shops with far too many clicks, and
+// tells their owners. The rule is in 007_fraud_guard.sql.
+func (a *App) holdStrangeSites(ctx context.Context) error {
+	return pgx.BeginFunc(ctx, a.db, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `with h as (select * from hold_strange_sites()),
+			mail as (insert into outbox (recipient, subject, body) select a.email, 'Ads on ' || h.domain || ' are on hold',
+				'The ads on ' || h.domain || ' got far more clicks than usual, so they are on hold until we have looked at it. '
+				|| 'Until then no ads show there and nothing is paid out. If you know why, answer this email.'
+				from h join advertisers a on a.id = h.owner_id)
+			select domain, reason from h`)
+		if err != nil {
+			return err
+		}
+		var domain, reason string
+		_, err = pgx.ForEachRow(rows, []any{&domain, &reason}, func() error {
+			slog.Warn("website held", "domain", domain, "reason", reason)
+			return nil
+		})
+		return err
+	})
 }
 
 // sendMail claims a message by moving its next try forward, so a crash while
@@ -108,15 +131,16 @@ func (a *App) cleanUp(ctx context.Context) error {
 }
 
 func (a *App) checkBooks(ctx context.Context) error {
-	var wrong, waiting float64
+	var wrong, waiting, held float64
 	if err := a.db.QueryRow(ctx, `select
 		(select count(*) from advertisers a where balance_paise <> (select coalesce(sum(amount_paise), 0) from ledger where advertiser_id = a.id)) +
 		(select count(*) from publishers p where balance_paise <> (select coalesce(sum(amount_paise), 0) from publisher_ledger where publisher_id = p.id)),
-		(select count(*) from outbox)`).Scan(&wrong, &waiting); err != nil {
+		(select count(*) from outbox), (select count(*) from publishers where held_at is not null)`).Scan(&wrong, &waiting, &held); err != nil {
 		return err
 	}
 	walletMismatch.Set(wrong)
 	mailWaiting.Set(waiting)
+	sitesHeld.Set(held)
 	if wrong > 0 {
 		slog.Error("wallets do not match the ledger", "count", wrong)
 	}

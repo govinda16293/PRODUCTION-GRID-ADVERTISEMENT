@@ -65,6 +65,8 @@ join slots s on s.id = i.slot_id
 join publishers p on p.id = s.publisher_id
 left join clicks k on k.impression_id = i.id and k.reason not in ('bot', 'repeat_visitor', 'bad_price')
 where i.created_at < now() - interval '1 hour'
+  -- Nothing is learned from fake clicks, or from a shop that may be making them.
+  and k.reason is distinct from 'fraud' and p.held_at is null
   and (i.created_at > now() - make_interval(days => %(days)s)
        or i.personal and i.created_at > now() - make_interval(days => %(days)s + %(history)s))
 order by i.created_at

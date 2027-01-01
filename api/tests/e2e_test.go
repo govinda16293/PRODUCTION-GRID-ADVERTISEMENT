@@ -30,6 +30,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/net/dns/dnsmessage"
 
@@ -709,6 +710,14 @@ func TestPlatform(t *testing.T) {
 		if owed == 0 || owed != spent {
 			t.Fatalf("owed %d, want %d", owed, spent)
 		}
+		admin(400, "POST", "/publishers/"+id+"/payouts", obj{"amount_paise": 1, "reference": "UTR000000"}) // still waits
+		if _, err := db.Exec(ctx, `update publisher_ledger set created_at = created_at - interval '8 days'`); err != nil {
+			t.Fatal(err)
+		}
+		admin(200, "POST", "/publishers/"+id+"/hold", obj{"held": true, "reason": "test"})
+		admin(409, "POST", "/publishers/"+id+"/hold", obj{"held": true, "reason": "test"})
+		admin(400, "POST", "/publishers/"+id+"/payouts", obj{"amount_paise": 1, "reference": "UTR000000"})
+		admin(200, "POST", "/publishers/"+id+"/hold", obj{"held": false})
 		admin(400, "POST", "/publishers/"+id+"/payouts", obj{"amount_paise": owed + 1, "reference": "UTR000001"})
 		admin(200, "POST", "/publishers/"+id+"/payouts", obj{"amount_paise": owed, "reference": "UTR000001"})
 		admin(409, "POST", "/publishers/"+id+"/payouts", obj{"amount_paise": 1, "reference": "UTR000001"})
@@ -1112,6 +1121,114 @@ func TestPlatform(t *testing.T) {
 		}
 		mira.call(200, "PUT", apiURL+"/api/campaigns/"+tea, teaAd(0, 0, ""))
 		eventually(t, 10*time.Second, "ad that spends as fast as it can", func() bool { return adFor(t, shopSlot, done, "", phone) != nil })
+	})
+
+	t.Run("a shop that fakes clicks", func(t *testing.T) {
+		admin := func(want int, path string, body any) obj {
+			t.Helper()
+			return nobody.call(want, "POST", apiURL+"/api/admin/publishers/"+path, body, "Authorization", "Bearer admin")
+		}
+		reasons := func() map[string]int {
+			t.Helper()
+			rows, err := db.Query(ctx, `select k.reason, count(*) from clicks k join impressions i on i.id = k.impression_id where i.slot_id = $1 group by 1`, shopSlot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := map[string]int{}
+			var reason string
+			var n int
+			if _, err := pgx.ForEachRow(rows, []any{&reason, &n}, func() error { out[reason] = n; return nil }); err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		click := func(n int) {
+			t.Helper()
+			a := adFor(t, shopSlot, done, "", phone)
+			if a == nil {
+				t.Fatal("no ad")
+			}
+			ip := fmt.Sprintf("198.18.0.%d", n)
+			get(t, a.ImpressionURL, ip, phone)
+			get(t, a.ClickURL, ip, phone)
+		}
+		// An unchecked shop in its first month brings in little each day.
+		admin(200, shopSite+"/checked", obj{"checked": false})
+		if _, err := db.Exec(ctx, `update site_days set billed_paise = 1000_00 where publisher_id = $1`, shopSite); err != nil {
+			t.Fatal(err)
+		}
+		click(1)
+		if r := reasons(); r["site_limit"] != 1 {
+			t.Fatal(r)
+		}
+		admin(200, shopSite+"/checked", obj{"checked": true})
+
+		for n := range 25 {
+			click(10 + n)
+		}
+		rate := func() (held bool) {
+			t.Helper()
+			if _, err := db.Exec(ctx, `select * from hold_strange_sites()`); err != nil {
+				t.Fatal(err)
+			}
+			_ = db.QueryRow(ctx, `select held_at is not null from publishers where id = $1`, shopSite).Scan(&held)
+			return
+		}
+		// Many views without clicks make the same clicks ordinary.
+		quiet := `insert into impressions (id, campaign_id, slot_id, price_paise, visitor_hash, device, hour_ist)
+			select gen_random_uuid(), $1, $2, 1, 'quiet', 'mobile', 0 from generate_series(1, 2000)`
+		if _, err := db.Exec(ctx, quiet, tea, shopSlot); err != nil {
+			t.Fatal(err)
+		}
+		if rate() {
+			t.Fatal("held a shop with an ordinary click rate")
+		}
+		if _, err := db.Exec(ctx, `delete from impressions where visitor_hash = 'quiet'`); err != nil {
+			t.Fatal(err)
+		}
+		open := adFor(t, shopSlot, done, "", phone)
+		get(t, open.ImpressionURL, "198.18.0.99", phone)
+		if !rate() {
+			t.Fatal("not held")
+		}
+		get(t, open.ClickURL, "198.18.0.99", phone) // an ad that was already open
+		if r := reasons(); r["site_held"] != 1 {
+			t.Fatal(r)
+		}
+		owner.call(200, "PUT", apiURL+"/api/sites/"+shopSite, settings("active", "chosen", 0)) // does not end the hold
+		eventually(t, 10*time.Second, "no ads in a held shop", func() bool { return adFor(t, shopSlot, done, "", phone) == nil })
+
+		// Some of its clicks are on last month's invoice already.
+		if _, err := db.Exec(ctx, `update clicks set created_at = created_at - interval '3 days' where billed`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(ctx, `insert into documents (number, kind, advertiser_id, ref, about, seller, buyer, taxable_paise, cgst_paise, sgst_paise, igst_paise)
+			select 'INV/TEST', 'tax_invoice', c.advertiser_id, c.advertiser_id || ':' || to_char(k.created_at at time zone 'Asia/Kolkata', 'YYYY-MM'), 'x', '{}', '{}', sum(k.price_paise), 1, 1, 0
+			from clicks k join campaigns c on c.id = k.campaign_id where c.id = $1 and k.billed group by c.advertiser_id, 4`, tea); err != nil {
+			t.Fatal(err)
+		}
+		before, billed := mira.balance(), int64(0)
+		if err := db.QueryRow(ctx, `select sum(k.price_paise) from clicks k join impressions i on i.id = k.impression_id where i.slot_id = $1 and k.billed`, shopSlot).Scan(&billed); err != nil {
+			t.Fatal(err)
+		}
+		if got := admin(200, shopSite+"/reverse", nil); got["paise"] != float64(billed) || mira.balance() != before+billed {
+			t.Fatal(got, billed, before, mira.balance())
+		}
+		if got := admin(200, shopSite+"/reverse", nil); got["clicks"] != 0.0 {
+			t.Fatal("reversed twice", got)
+		}
+		if d := mira.documents()[0]; d["kind"] != "credit_note" || d["taxable_paise"] != float64(billed) || d["igst_paise"] != 0.0 {
+			t.Fatal(d)
+		}
+		var owed int64
+		if err := db.QueryRow(ctx, `select balance_paise from publishers where id = $1`, shopSite).Scan(&owed); err != nil || owed != 0 {
+			t.Fatal("the shop keeps", owed, err)
+		}
+		admin(200, shopSite+"/hold", obj{"held": false})
+		admin(409, shopSite+"/reverse", nil)
+		if rate() {
+			t.Fatal("held again for the clicks that an admin has looked at")
+		}
 	})
 
 	t.Run("floods are refused", func(t *testing.T) {

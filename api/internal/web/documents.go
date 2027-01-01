@@ -43,7 +43,7 @@ func rupees(paise int64) string {
 }
 
 var documentTitles = map[string]string{
-	"receipt_voucher": "Receipt voucher", "refund_voucher": "Refund voucher", "tax_invoice": "Tax invoice",
+	"receipt_voucher": "Receipt voucher", "refund_voucher": "Refund voucher", "tax_invoice": "Tax invoice", "credit_note": "Credit note",
 }
 
 type document struct {

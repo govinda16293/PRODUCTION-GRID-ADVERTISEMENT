@@ -102,8 +102,10 @@ async function show(s) {
   const figure = (name, value) => el("div", {}, el("dt", { textContent: name }), el("dd", { textContent: value }));
   return el("section", { className: "site" },
     el("div", { className: "row" }, el("div", {}, el("h2", { textContent: s.name }), el("p", { textContent: s.status === "active" ? s.domain : `${s.domain}: ads are stopped` })), stop),
-    el("dl", { className: "figures" }, figure("Owed to you", rupees(s.owed_paise)), figure("Earned, 7 days", rupees(s.earned_paise)),
+    el("dl", { className: "figures" }, figure("Ready to pay out", rupees(s.payable_paise)), figure("Waiting 7 days", rupees(s.owed_paise - s.payable_paise)), figure("Earned, 7 days", rupees(s.earned_paise)),
       figure("Ads seen, 7 days", s.views.toLocaleString("en-IN")), figure("Paid clicks", s.clicks.toLocaleString("en-IN")), figure("Your share", `${s.share_bps / 100}%`)),
+    ...(s.held ? [el("p", { className: "state stop", textContent: "On hold: this website got far more clicks than usual. No ads show and nothing is paid out until we have looked at it." })] : []),
+    ...(s.new_until ? [el("p", { textContent: `New websites can bring in up to ₹1,000 of paid clicks a day. That limit ends on ${new Date(s.new_until).toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" })}, or when we have checked the shop.` })] : []),
     rules,
     el("details", { open: brands.length <= 12 }, el("summary", { textContent: `Brands with running ads (${brands.length})` }), el("div", {}, table(["Brand", "Ad", "On your site", "Your rule"], brandRows))),
     orders,

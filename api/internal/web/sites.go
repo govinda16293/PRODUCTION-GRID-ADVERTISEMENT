@@ -19,20 +19,23 @@ import (
 const claimHost = "_hoarding."
 
 type site struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Domain        string   `json:"domain"`
-	Status        string   `json:"status"`
-	ShareBPS      int      `json:"share_bps"`
-	OwedPaise     int64    `json:"owed_paise"`
-	Block         []string `json:"block_patterns"`
-	BrandMode     string   `json:"brand_mode"`
-	MinOrderPaise int64    `json:"min_order_paise"`
-	SlotID        string   `json:"slot_id"`
-	Views         int64    `json:"views"`
-	Clicks        int64    `json:"clicks"`
-	EarnedPaise   int64    `json:"earned_paise"`
-	HTML          string   `json:"html"`
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	Domain        string     `json:"domain"`
+	Status        string     `json:"status"`
+	ShareBPS      int        `json:"share_bps"`
+	OwedPaise     int64      `json:"owed_paise"`
+	Block         []string   `json:"block_patterns"`
+	BrandMode     string     `json:"brand_mode"`
+	MinOrderPaise int64      `json:"min_order_paise"`
+	SlotID        string     `json:"slot_id"`
+	Views         int64      `json:"views"`
+	Clicks        int64      `json:"clicks"`
+	EarnedPaise   int64      `json:"earned_paise"`
+	PayablePaise  int64      `json:"payable_paise"`
+	Held          bool       `json:"held"`
+	NewUntil      *time.Time `json:"new_until"` // until then the daily limit for new shops applies
+	HTML          string     `json:"html"`
 }
 
 type claim struct {
@@ -52,7 +55,9 @@ func (a *App) listSites(w http.ResponseWriter, r *http.Request, account string) 
 		p.brand_mode, p.min_order_paise, coalesce((select id::text from slots where publisher_id = p.id order by id limit 1), ''),
 		(select count(*) from impressions i join slots s on s.id = i.slot_id where s.publisher_id = p.id and i.created_at > now() - interval '7 days'),
 		(select count(*) from publisher_ledger l where l.publisher_id = p.id and l.kind = 'earning' and l.created_at > now() - interval '7 days'),
-		(select coalesce(sum(amount_paise), 0)::bigint from publisher_ledger l where l.publisher_id = p.id and l.kind = 'earning' and l.created_at > now() - interval '7 days'), ''
+		(select coalesce(sum(amount_paise), 0)::bigint from publisher_ledger l where l.publisher_id = p.id and l.kind = 'earning' and l.created_at > now() - interval '7 days'),
+		payable_paise(p.id), p.held_at is not null,
+		case when not p.checked and p.created_at > now() - interval '30 days' then p.created_at + interval '30 days' end, ''
 		from publishers p where p.owner_id = $1 order by p.name`, account)
 	if err != nil {
 		return err
